@@ -69,6 +69,10 @@ jobs:
             echo "::error::the deploy failed and was rolled back by itself: antcat.org runs the commit it ran before. Look at the output above."
             exit 1
           fi
+          if [ "$rc" -eq 255 ]; then
+            echo "::error::ssh could not log in to antcat-prod (exit 255: network, or a changed host key); nothing ran there. Run this workflow again."
+            exit 1
+          fi
           [ "$rc" -eq 0 ] || { echo "::error::script/deploy failed (exit $rc); its output above gives the rollback command."; exit "$rc"; }
 
       - name: Check from outside (through Cloudflare)

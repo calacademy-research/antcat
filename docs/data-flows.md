@@ -100,5 +100,6 @@ tests on every push.
   asks again every 10 minutes for 2 hours. A failed deploy without a migration rolls back by itself (detached on the
   server, so a dropped connection does not stop it); with one it waits for a person. The installed copy in
   /usr/local/sbin is not updated by a merge: it warns in each run when origin/master's copy differs (reinstall it).
-  Then `https://www.antcat.org/v1` is checked from outside. Changes to Markdown files and specs alone deploy nothing.
+  Then `https://www.antcat.org/v1` is checked from outside. Changes to Markdown files and specs alone deploy nothing (after a failed or skipped deploy, the next qualifying merge,
+  or "Run workflow" on Deploy production, brings antcat.org up to master).
   Until the key's secrets exist (GitHub Environment `antcat-production`), deploy by hand with `script/deploy`.

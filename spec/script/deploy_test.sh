@@ -742,6 +742,7 @@ prod_sandbox() { # prod_sandbox [migration]: origin/master is commit B on top of
 echo "master copy: [$*] from=$(basename "$ANTCAT_DEPLOY_FROM_MASTER")"
 if [ "${1:-}" = "--rollback" ]; then git -C "$ANTCAT_DIR" checkout -q "$(cat "$FAKE_ROLLBACK")"; echo "rolled back"; exit "${FAKE_RB_RC:-0}"; fi
 [ -n "${FAKE_EARLY:-}" ] && { echo "refused early"; exit 1; }
+[ -n "${FAKE_LOCKED:-}" ] && { echo "deploy: another deploy is running (lock /run/antcat-deploy.lock)"; exit 1; }
 git -C "$ANTCAT_DIR" rev-parse HEAD > "$FAKE_ROLLBACK"
 git -C "$ANTCAT_DIR" checkout -q --detach origin/master
 [ -n "${FAKE_SLOW:-}" ] && sleep 2
@@ -833,9 +834,31 @@ prod_sandbox
 check "the installed copy warns when it differs from origin/master's" grep -q "differs from origin/master" <<<"$(env TMPDIR="$T" FAKE_ROLLBACK="$T/rollback" "$T/ci" 2>&1)"
 rm -rf "$T"
 prod_sandbox
+prod_run FAKE_LOCKED=1
+check "script/deploy finding the lock taken (a race with a hand deploy): ask again later (75)" [ "$CI_RC" -eq 75 ]
+prod_run
+check "a later run deploys" [ "$CI_RC" -eq 0 ]
+prod_run FAKE_RC=1
+check "a failed redeploy of the running commit exits 1" [ "$CI_RC" -eq 1 ]
+check "  and does not claim nothing happened" grep -q "without changing the running commit" <<<"$CI_OUT"
+rm -rf "$T"
+prod_sandbox
+prod_run FAKE_RC=1 FAKE_NOW="3 0300"
+check "inside the export window the deploy is refused before it starts (75)" [ "$CI_RC" -eq 75 ]
+rm -rf "$T"
+prod_sandbox
+# a deploy that started before the window and failed inside it: the clock says 02:50 only when the rollback is decided
+# shellcheck disable=SC2016
+sed -i 's|^now() {.*|now() { if [ -e "$(dirname "$LOG")/started" ]; then echo "3 0250"; else touch "$(dirname "$LOG")/started"; echo "3 0200"; fi; }|' "$T/ci"
+prod_run FAKE_RC=1
+check "a deploy failing inside the export window is not rolled back by itself (exit 1)" [ "$CI_RC" -eq 1 ]
+check "  says to roll back by hand after the window" grep -q "inside the export or reboot window" <<<"$CI_OUT"
+check "  and the server stays on the new commit" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PB" ]
+rm -rf "$T"
+prod_sandbox
 prod_run FAKE_EARLY=1
 check "a deploy that fails before the checkout exits 1" [ "$CI_RC" -eq 1 ]
-check "  with nothing to roll back" grep -q "nothing to roll back" <<<"$CI_OUT"
+check "  and says the running commit did not change" grep -q "without changing the running commit" <<<"$CI_OUT"
 check "  and the server is unchanged" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PA" ]
 # shellcheck disable=SC2016
 check "the installed script reads no setting from the environment" not grep -q 'FAKE_\|ANTCAT_HOLD_FILE\|\${ANTCAT_DIR' "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/script/ci-deploy-production"

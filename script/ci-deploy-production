@@ -79,17 +79,32 @@ run_deploy() {   # run_deploy ARGS...: origin/master's script/deploy with ARGS, 
   rm -f "$copy"
   return "$rc"
 }
+in_window() {   # true while the export copies the database or the Sunday reboot runs (no margin: for a rollback decision)
+  local d t
+  read -r d t <<< "$(now)"
+  t=$((10#$t))
+  { [ "$t" -ge 245 ] && [ "$t" -lt 345 ]; } || { [ "$d" -eq 7 ] && [ "$t" -ge 425 ] && [ "$t" -lt 445 ]; }
+}
 deploy_and_decide() {   # the detached part: deploy, and roll back a failed deploy that came without a migration
   local before after saved rc=0
   before="$(git -C "$APP_DIR" rev-parse HEAD)"
   run_deploy || rc=$?
   [ "$rc" -eq 0 ] && return 0
+  # A deploy by hand took script/deploy's lock between the check above and this run: ask again later, not a failure.
+  if grep -q "another deploy is running" "$log" 2> /dev/null; then
+    echo "ci-deploy-production: another deploy took the lock first; nothing deployed by this run"
+    return 75
+  fi
   # 75 ("held or in a window") and 70 ("failed and rolled back") mean something to the workflow; only this script says them
   { [ "$rc" -eq 75 ] || [ "$rc" -eq 70 ]; } && rc=1
   after="$(git -C "$APP_DIR" rev-parse HEAD)"
   saved="$(cat "$ROLLBACK_FILE" 2>/dev/null || true)"
-  if [ "$after" = "$before" ] || [ "$saved" != "$before" ]; then
-    echo "ci-deploy-production: the deploy failed (exit $rc) before the new commit was checked out; nothing to roll back"
+  if [ "$after" = "$before" ]; then
+    echo "ci-deploy-production: the deploy failed (exit $rc) without changing the running commit ${before:0:9}; the app may have been restarted: look at antcat.org"
+    return "$rc"
+  fi
+  if [ "$saved" != "$before" ]; then
+    echo "ci-deploy-production: the deploy failed (exit $rc) and the saved rollback commit is not the one it replaced (an earlier deploy failed); not rolled back by itself"
     return "$rc"
   fi
   # script/deploy saves the running commit to ROLLBACK_FILE (its step 2) before it checks out the new one (step 4).
@@ -99,6 +114,10 @@ deploy_and_decide() {   # the detached part: deploy, and roll back a failed depl
   if [ -n "$(git -C "$APP_DIR" diff --name-only "$before" "$after" -- db solr)" ]; then
     echo "ci-deploy-production: the deploy failed (exit $rc) and came with a database or search-index change (db/, solr/): NOT rolled back by itself."
     echo "ci-deploy-production: look at the code and the database together; the output above gives the rollback command."
+    return "$rc"
+  fi
+  if in_window; then
+    echo "ci-deploy-production: the deploy failed (exit $rc) inside the export or reboot window: NOT rolled back by itself now; roll back by hand after the window"
     return "$rc"
   fi
   echo "ci-deploy-production: the deploy failed (exit $rc), no migration came with it: rolling back to ${before:0:9}"
