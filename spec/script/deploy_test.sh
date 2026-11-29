@@ -757,7 +757,7 @@ FAKE
   PB="$(git -C "$T/work" rev-parse HEAD)"
   # shellcheck disable=SC2016
   sed -e "s|^HOLD=/root/antcat-prod-hold|HOLD=$T/hold|" -e "s|^APP_DIR=/var/www/antcat-2|APP_DIR=$T/server|" \
-      -e "s|^LOG=/root/antcat-ci-deploy.log|LOG=$T/ci.log|" -e "s|^ROLLBACK_FILE=/root/antcat-rollback-commit.txt|ROLLBACK_FILE=$T/rollback|" \
+      -e "s|^LOG=/root/antcat-ci-deploy.log|LOG=$T/ci.log|" -e "s|^ROLLBACK_FILE=/root/antcat-rollback-commit.txt|ROLLBACK_FILE=$T/rollback|" -e "s|^LOCK_FILE=/run/antcat-deploy.lock|LOCK_FILE=$T/lock|" \
       -e 's|^now() {.*|now() { echo "${FAKE_NOW:-3 1200}"; }|' \
       "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/script/ci-deploy-production" > "$T/ci"
   chmod +x "$T/ci"
@@ -766,7 +766,7 @@ prod_run() { ci_run env TMPDIR="$T" FAKE_ROLLBACK="$T/rollback" "$@" "$T/ci"; }
 
 TESTS=$((TESTS + 1)); echo "TEST: ci-deploy-production deploys origin/master with origin/master's script, outside the windows"
 prod_sandbox
-check "the sandbox copy has the paths and the clock rewritten" [ "$(grep -c "^HOLD=$T/hold\|^APP_DIR=$T/server\|^LOG=$T/ci.log\|^ROLLBACK_FILE=$T/rollback\|FAKE_NOW" "$T/ci")" -eq 5 ]
+check "the sandbox copy has the paths and the clock rewritten" [ "$(grep -c "^HOLD=$T/hold\|^APP_DIR=$T/server\|^LOG=$T/ci.log\|^ROLLBACK_FILE=$T/rollback\|^LOCK_FILE=$T/lock\|FAKE_NOW" "$T/ci")" -eq 6 ]
 prod_run
 check "exits 0" [ "$CI_RC" -eq 0 ]
 check "runs origin/master's copy with no arguments" grep -q "master copy: \[\] from=antcat-deploy\.[A-Za-z0-9]\{6\}" <<<"$CI_OUT"
@@ -788,6 +788,15 @@ echo "AntCat chat: adjectives write, until 08:00" > "$T/hold"
 prod_run
 check "a hold stops it (75)" [ "$CI_RC" -eq 75 ]
 check "  says who holds production" grep -q "adjectives write" <<<"$CI_OUT"
+rm -f "$T/hold"
+if command -v flock > /dev/null; then
+  ( flock 9; sleep 3 ) 9> "$T/lock" &
+  sleep 0.5
+  prod_run
+  check "another deploy holding the lock: ask again later (75)" [ "$CI_RC" -eq 75 ]
+  check "  says so" grep -q "another deploy is running" <<<"$CI_OUT"
+  wait
+fi
 rm -rf "$T"
 
 TESTS=$((TESTS + 1)); echo "TEST: ci-deploy-production rolls back a failed deploy by itself, unless it came with a migration"
@@ -811,10 +820,12 @@ check "a 70 from script/deploy itself, not rolled back, is not reported as rolle
 rm -rf "$T"
 prod_sandbox
 # the deploy and the rollback decision run detached: a session that goes away mid-deploy does not stop them (review of #1636)
-( env TMPDIR="$T" FAKE_ROLLBACK="$T/rollback" FAKE_RC=1 FAKE_SLOW=1 "$T/ci" > /dev/null 2>&1 & echo $! > "$T/fg"; wait ) &
-sleep 1; kill "$(cat "$T/fg")" 2>/dev/null
+# its own session and process group, as an SSH session's: then the hangup goes to the whole group, as on a dropped connection
+# shellcheck disable=SC2016
+setsid bash -c 'echo $$ > "$1/fg"; exec env TMPDIR="$1" FAKE_ROLLBACK="$1/rollback" FAKE_RC=1 FAKE_SLOW=1 "$1/ci" > /dev/null 2>&1' _ "$T" &
+sleep 1; kill -HUP -- "-$(cat "$T/fg")" 2>/dev/null
 for _ in $(seq 1 50); do ls "$T"/ci.log.*.status > /dev/null 2>&1 && break; sleep 0.2; done
-check "a killed session: the detached part still rolls back (status 70)" [ "$(cat "$T"/ci.log.*.status 2>/dev/null)" = 70 ]
+check "a hung-up session (HUP to its process group): the detached part still rolls back (status 70)" [ "$(cat "$T"/ci.log.*.status 2>/dev/null)" = 70 ]
 check "  and the server runs the commit it ran before" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PA" ]
 check "  the log says so" grep -q "rolled back to" "$T"/ci.log.[0-9]*[0-9]
 rm -rf "$T"

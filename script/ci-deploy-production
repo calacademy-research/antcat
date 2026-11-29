@@ -32,6 +32,7 @@ HOLD=/root/antcat-prod-hold
 APP_DIR=/var/www/antcat-2
 LOG=/root/antcat-ci-deploy.log
 ROLLBACK_FILE=/root/antcat-rollback-commit.txt
+LOCK_FILE=/run/antcat-deploy.lock
 now() { TZ=America/Los_Angeles date '+%u %H%M'; }   # day of the week (7 = Sunday) and the time, Pacific
 
 if [ "$#" -ne 0 ] || { [ -n "${SSH_ORIGINAL_COMMAND:-}" ] && [ "${SSH_ORIGINAL_COMMAND}" != "deploy" ]; }; then
@@ -52,6 +53,12 @@ if [ "$hhmm" -ge 215 ] && [ "$hhmm" -lt 345 ]; then
 fi
 if [ "$day" -eq 7 ] && [ "$hhmm" -ge 355 ] && [ "$hhmm" -lt 445 ]; then
   echo "ci-deploy-production: Sunday 03:55 to 04:45 Pacific, the weekly reboot at 04:25 to 04:45; nothing deployed" >&2
+  exit 75
+fi
+
+# A deploy already running (by hand, or the AntCat chat's) holds script/deploy's lock: ask again later (75), not a failure.
+if command -v flock > /dev/null && [ -e "$LOCK_FILE" ] && ! flock -n "$LOCK_FILE" true 2> /dev/null; then
+  echo "ci-deploy-production: another deploy is running (lock $LOCK_FILE); nothing deployed" >&2
   exit 75
 fi
 
@@ -87,7 +94,8 @@ deploy_and_decide() {   # the detached part: deploy, and roll back a failed depl
   fi
   # script/deploy saves the running commit to ROLLBACK_FILE (its step 2) before it checks out the new one (step 4).
   # What the database or the search index keeps (db/: migrations, schema, seeds; solr/: the search schema) is not
-  # undone by going back to old code: then a person decides.
+  # undone by going back to old code: then a person decides. An image or dependency change is undone: script/deploy
+  # --rollback rebuilds the image or recreates the container when they changed.
   if [ -n "$(git -C "$APP_DIR" diff --name-only "$before" "$after" -- db solr)" ]; then
     echo "ci-deploy-production: the deploy failed (exit $rc) and came with a database or search-index change (db/, solr/): NOT rolled back by itself."
     echo "ci-deploy-production: look at the code and the database together; the output above gives the rollback command."
