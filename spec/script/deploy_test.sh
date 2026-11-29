@@ -862,6 +862,12 @@ check "  and says the running commit did not change" grep -q "without changing t
 check "  and the server is unchanged" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PA" ]
 # shellcheck disable=SC2016
 check "the installed script reads no setting from the environment" not grep -q 'FAKE_\|ANTCAT_HOLD_FILE\|\${ANTCAT_DIR' "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/script/ci-deploy-production"
+# what ci-deploy-production reads of the real script/deploy: its lock file and the words of its lock refusal
+# shellcheck disable=SC2016
+check "script/deploy locks /run/antcat-deploy.lock, as ci-deploy-production checks" grep -q 'LOCK_FILE="${ANTCAT_LOCK_FILE:-/run/antcat-deploy.lock}"' "$DEPLOY"
+check "script/deploy refuses a taken lock with the words ci-deploy-production looks for" grep -q 'die "another deploy is running' "$DEPLOY"
+# shellcheck disable=SC2016
+check "script/deploy saves the running commit to the file ci-deploy-production reads" grep -q 'ROLLBACK_FILE="${ANTCAT_ROLLBACK_FILE:-/root/antcat-rollback-commit.txt}"' "$DEPLOY"
 rm -rf "$T"
 
 echo

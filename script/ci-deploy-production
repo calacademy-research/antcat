@@ -68,13 +68,14 @@ if ! git -C "$APP_DIR" show origin/master:script/ci-deploy-production | cmp -s -
   echo "ci-deploy-production: WARNING: this installed copy ($0) differs from origin/master's; reinstall it (see its header)" >&2
 fi
 
-script_of_master() {   # script_of_master FILE: origin/master's script/deploy into FILE
-  git -C "$APP_DIR" show origin/master:script/deploy > "$1" && [ -s "$1" ]
+script_of() {   # script_of REF FILE: that commit's script/deploy into FILE
+  git -C "$APP_DIR" show "$1:script/deploy" > "$2" && [ -s "$2" ]
 }
-run_deploy() {   # run_deploy ARGS...: origin/master's script/deploy with ARGS, in the foreground of the detached part
-  local copy rc=0
+run_deploy() {   # run_deploy REF ARGS...: REF's script/deploy with ARGS, in the foreground of the detached part
+  local ref="$1" copy rc=0
+  shift
   copy="$(mktemp "${TMPDIR:-/tmp}/antcat-deploy.XXXXXX")"
-  if ! script_of_master "$copy"; then rm -f "$copy"; echo "ci-deploy-production: no script/deploy on origin/master; nothing deployed"; return 1; fi
+  if ! script_of "$ref" "$copy"; then rm -f "$copy"; echo "ci-deploy-production: no script/deploy in $ref; nothing run"; return 1; fi
   ANTCAT_DEPLOY_FROM_MASTER="$copy" ANTCAT_DIR="$APP_DIR" bash "$copy" "$@" < /dev/null || rc=$?
   rm -f "$copy"
   return "$rc"
@@ -88,7 +89,7 @@ in_window() {   # true while the export copies the database or the Sunday reboot
 deploy_and_decide() {   # the detached part: deploy, and roll back a failed deploy that came without a migration
   local before after saved rc=0
   before="$(git -C "$APP_DIR" rev-parse HEAD)"
-  run_deploy || rc=$?
+  run_deploy origin/master || rc=$?
   [ "$rc" -eq 0 ] && return 0
   # A deploy by hand took script/deploy's lock between the check above and this run: ask again later, not a failure.
   if grep -q "another deploy is running" "$log" 2> /dev/null; then
@@ -121,7 +122,8 @@ deploy_and_decide() {   # the detached part: deploy, and roll back a failed depl
     return "$rc"
   fi
   echo "ci-deploy-production: the deploy failed (exit $rc), no migration came with it: rolling back to ${before:0:9}"
-  if run_deploy --rollback; then
+  # with the deploy script of the commit it goes back to, not the one just merged (it may be what broke; review of #1636)
+  if run_deploy "$before" --rollback; then
     echo "ci-deploy-production: rolled back to ${before:0:9}; antcat.org runs the commit it ran before"
     return 70
   fi
