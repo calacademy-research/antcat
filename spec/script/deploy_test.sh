@@ -744,6 +744,7 @@ if [ "${1:-}" = "--rollback" ]; then git -C "$ANTCAT_DIR" checkout -q "$(cat "$F
 [ -n "${FAKE_EARLY:-}" ] && { echo "refused early"; exit 1; }
 git -C "$ANTCAT_DIR" rev-parse HEAD > "$FAKE_ROLLBACK"
 git -C "$ANTCAT_DIR" checkout -q --detach origin/master
+[ -n "${FAKE_SLOW:-}" ] && sleep 2
 exit "${FAKE_RC:-0}"
 FAKE
   touch "$T/work/db/migrate/.keep"
@@ -774,12 +775,12 @@ ci_run env TMPDIR="$T" SSH_ORIGINAL_COMMAND="cat /etc/shadow" "$T/ci"
 check "refuses any other command (64)" [ "$CI_RC" -eq 64 ]
 ci_run env TMPDIR="$T" "$T/ci" --ref staging
 check "refuses arguments (64)" [ "$CI_RC" -eq 64 ]
-for w in "3 0245" "3 0344" "7 0430"; do
+for w in "3 0215" "3 0245" "3 0344" "7 0355" "7 0430"; do
   prod_run FAKE_NOW="$w"
   check "refuses at $w (75)" [ "$CI_RC" -eq 75 ]
 done
 check "  says why" grep -q "weekly reboot" <<<"$CI_OUT"
-for w in "3 0244" "3 0345" "7 0445" "3 0430"; do
+for w in "3 0214" "3 0345" "7 0354" "7 0445" "3 0400"; do
   prod_run FAKE_NOW="$w"
   check "deploys at $w" [ "$CI_RC" -eq 0 ]
 done
@@ -796,13 +797,26 @@ check "a failed deploy without a migration exits 70" [ "$CI_RC" -eq 70 ]
 check "  and the server runs the commit it ran before" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PA" ]
 check "  and says so" grep -q "rolled back to ${PA:0:9}" <<<"$CI_OUT"
 prod_run FAKE_RC=1 FAKE_RB_RC=1
-check "a failed rollback exits 1 and asks for a person" [ "$CI_RC" -eq 1 ] && grep -q "needs a person" <<<"$CI_OUT"
+check "a failed rollback exits 1" [ "$CI_RC" -eq 1 ]
+check "  and asks for a person" grep -q "needs a person" <<<"$CI_OUT"
 rm -rf "$T"
 prod_sandbox migration
 prod_run FAKE_RC=1
 check "a failed deploy with a migration is not rolled back (exit 1)" [ "$CI_RC" -eq 1 ]
 check "  the server stays on the new commit for a person to look at" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PB" ]
 check "  and says so" grep -q "came with a migration: NOT rolled back" <<<"$CI_OUT"
+rm -rf "$T"
+prod_sandbox
+# the deploy and the rollback decision run detached: a session that goes away mid-deploy does not stop them (review of #1636)
+( env TMPDIR="$T" FAKE_ROLLBACK="$T/rollback" FAKE_RC=1 FAKE_SLOW=1 "$T/ci" > /dev/null 2>&1 & echo $! > "$T/fg"; wait ) &
+sleep 1; kill "$(cat "$T/fg")" 2>/dev/null
+for _ in $(seq 1 50); do ls "$T"/ci.log.*.status > /dev/null 2>&1 && break; sleep 0.2; done
+check "a killed session: the detached part still rolls back (status 70)" [ "$(cat "$T"/ci.log.*.status 2>/dev/null)" = 70 ]
+check "  and the server runs the commit it ran before" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PA" ]
+check "  the log says so" grep -q "rolled back to" "$T"/ci.log.[0-9]*[0-9]
+rm -rf "$T"
+prod_sandbox
+check "the installed copy warns when it differs from origin/master's" grep -q "differs from origin/master" <<<"$(env TMPDIR="$T" FAKE_ROLLBACK="$T/rollback" "$T/ci" 2>&1)"
 rm -rf "$T"
 prod_sandbox
 prod_run FAKE_EARLY=1

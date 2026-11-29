@@ -3,9 +3,10 @@
 #
 # The job logs in to antcat-prod with a key whose only possible command there is /usr/local/sbin/antcat-ci-deploy-production
 # (forced command in authorized_keys, installed outside the checkout from script/ci-deploy-production): it deploys
-# origin/master with origin/master's script/deploy, refuses while production is held (/root/antcat-prod-hold), during the
-# AntWeb export (02:45 to 03:45 Pacific) and during the Sunday reboot (04:25 to 04:45), and rolls a failed deploy back by
-# itself when no migration came with it. Here, a refusal is asked again every 10 minutes for up to 2 hours; then the run
+# origin/master with origin/master's script/deploy, refuses while production is held (/root/antcat-prod-hold) and from
+# 30 minutes before the AntWeb export (02:45 to 03:45 Pacific) and the Sunday reboot (04:25 to 04:45), and rolls a failed
+# deploy back by itself when no migration came with it (that part runs detached on the server: a cancelled job or a
+# dropped connection does not stop it). Here, a refusal is asked again every 10 minutes for up to 2 hours; then the run
 # fails (GitHub emails). After the deploy, the API front door is checked from outside, through Cloudflare.
 #
 # Secrets in the GitHub Environment antcat-production, whose rule lets only master use them: ANTCAT_PROD_DEPLOY_SSH_KEY,
@@ -34,7 +35,7 @@ jobs:
     name: Deploy origin/master to antcat.org
     runs-on: ubuntu-24.04
     environment: antcat-production
-    timeout-minutes: 150
+    timeout-minutes: 200   # 2 hours of asking again, plus the longest deploy (an image rebuild) and the check
     env:
       HAS_KEY: ${{ secrets.ANTCAT_PROD_DEPLOY_SSH_KEY != '' }}
     steps:
@@ -53,14 +54,14 @@ jobs:
           set -euo pipefail
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$HOST_KEYS" | sed "s|^|$SSH_HOST |" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+          printf '%s\n' "$HOST_KEYS" | grep -v '^[[:space:]]*$' | sed "s|^|$SSH_HOST |" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
           trap 'rm -f ~/.ssh/id_deploy' EXIT
           for attempt in $(seq 1 13); do
             rc=0
             ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 "root@$SSH_HOST" deploy || rc=$?
             [ "$rc" -ne 75 ] && break
             [ "$attempt" -eq 13 ] && { echo "::error::antcat.org was held or in a window for 2 hours; nothing deployed. Run this workflow again."; exit 1; }
-            echo "::notice::antcat.org is held or in a window (see above); asking again in 10 minutes ($attempt of 12)"
+            echo "::notice::antcat.org is held or in a window (see above); asking again in 10 minutes (attempt $attempt of 13)"
             sleep 600
           done
           if [ "$rc" -eq 70 ]; then
@@ -73,6 +74,13 @@ jobs:
         if: env.HAS_KEY == 'true'
         run: |
           set -euo pipefail
-          body="$(curl -fsS --max-time 30 -A "antcat-deploy-check" https://www.antcat.org/v1)"
-          grep -q '"name":"AntCat API v1"' <<<"$body" || { echo "::error::https://www.antcat.org/v1 did not answer as the API front door"; echo "$body" | head -c 400; exit 1; }
-          echo "https://www.antcat.org/v1 answers as the API front door"
+          # A restart or the Cloudflare origin can answer 502 or 520 for a moment: ask up to 6 times, 20 s apart.
+          body=""
+          for try in 1 2 3 4 5 6; do
+            body="$(curl -fsS --max-time 30 -A "antcat-deploy-check" https://www.antcat.org/v1 2>&1)" && grep -q '"name":"AntCat API v1"' <<<"$body" && {
+              echo "https://www.antcat.org/v1 answers as the API front door (try $try)"; exit 0; }
+            sleep 20
+          done
+          echo "::error::https://www.antcat.org/v1 did not answer as the API front door after 6 tries (the deploy itself passed its health check on the server)"
+          echo "$body" | head -c 400
+          exit 1

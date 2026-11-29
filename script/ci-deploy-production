@@ -9,18 +9,23 @@
 # It refuses, and changes nothing (exit 75), while
 #   - production is held: the file /root/antcat-prod-hold exists (the AntCat chat or a person is writing to the
 #     database; its first line says who and why; remove it to release production), or
-#   - the AntWeb export copies the database (02:45 to 03:45 Pacific, as tools/release/gate.py), or the Sunday weekly
-#     reboot of antcat-prod runs (04:25 to 04:45 Pacific).
+#   - a deploy started now could still run when the AntWeb export copies the database (02:45 to 03:45 Pacific, as
+#     tools/release/gate.py) or the Sunday weekly reboot of antcat-prod runs (04:25 to 04:45): it refuses from 30
+#     minutes before each (script/deploy's health check alone may wait 15 minutes; review of #1636).
 # The workflow waits and asks again (.github/workflows/deploy-production.yml).
 #
 # When the deploy fails after the new commit was checked out, and no migration came with it, it rolls back by itself
 # (script/deploy --rollback, from origin/master's copy) and exits 70. With a migration it never does: the code and the
 # database must be looked at together first (script/deploy's rule); the job fails and its output gives the command.
 #
-# The deploy runs detached from the SSH session (nohup, its own log /root/antcat-ci-deploy.log.<date-time>); two deploys
-# never run at once (script/deploy's lock). Exit codes: script/deploy's; 75 held or in a window; 70 failed and rolled
-# back; 64 when not run as the forced command of the deploy key. No settings from the environment (the installed copy
-# runs as root): the tests run a copy with the paths and the clock below rewritten (spec/script/deploy_test.sh).
+# The deploy AND the decision to roll back run detached from the SSH session (a background part that ignores the
+# hangup, with its own log /root/antcat-ci-deploy.log.<date-time> and a status file): a dropped connection or a
+# cancelled job does not stop them half way (review of #1636); the SSH side only follows the log. Two deploys never
+# run at once (script/deploy's lock). Exit codes: script/deploy's; 75 held or in a window; 70 failed and rolled back;
+# 64 with an argument or a command other than "deploy" (run by hand as root with none, it deploys like the job).
+# This installed copy is not updated by a merge: it says so when origin/master's copy differs (reinstall it with the
+# install line above). No settings from the environment (the installed copy runs as root): the tests run a copy with
+# the paths and the clock below rewritten (spec/script/deploy_test.sh).
 set -Eeuo pipefail
 
 HOLD=/root/antcat-prod-hold
@@ -41,56 +46,65 @@ if [ -e "$HOLD" ]; then
 fi
 read -r day hhmm <<< "$(now)"
 hhmm=$((10#$hhmm))
-if [ "$hhmm" -ge 245 ] && [ "$hhmm" -lt 345 ]; then
-  echo "ci-deploy-production: 02:45 to 03:45 Pacific, the AntWeb export copies the database; nothing deployed" >&2
+if [ "$hhmm" -ge 215 ] && [ "$hhmm" -lt 345 ]; then
+  echo "ci-deploy-production: 02:15 to 03:45 Pacific, the AntWeb export copies the database at 02:45 to 03:45; nothing deployed" >&2
   exit 75
 fi
-if [ "$day" -eq 7 ] && [ "$hhmm" -ge 425 ] && [ "$hhmm" -lt 445 ]; then
-  echo "ci-deploy-production: Sunday 04:25 to 04:45 Pacific, the weekly reboot; nothing deployed" >&2
+if [ "$day" -eq 7 ] && [ "$hhmm" -ge 355 ] && [ "$hhmm" -lt 445 ]; then
+  echo "ci-deploy-production: Sunday 03:55 to 04:45 Pacific, the weekly reboot at 04:25 to 04:45; nothing deployed" >&2
   exit 75
 fi
 
 umask 022
 git -C "$APP_DIR" fetch -q origin master || { echo "ci-deploy-production: cannot fetch origin/master; nothing deployed" >&2; exit 1; }
-master_copy() {
-  local copy
-  copy="$(mktemp "${TMPDIR:-/tmp}/antcat-deploy.XXXXXX")"
-  git -C "$APP_DIR" show origin/master:script/deploy > "$copy" || { rm -f "$copy"; echo "ci-deploy-production: no script/deploy on origin/master" >&2; exit 1; }
-  echo "$copy"
+if ! git -C "$APP_DIR" show origin/master:script/ci-deploy-production | cmp -s - "$0"; then
+  echo "ci-deploy-production: WARNING: this installed copy ($0) differs from origin/master's; reinstall it (see its header)" >&2
+fi
+
+script_of_master() {   # script_of_master FILE: origin/master's script/deploy into FILE
+  git -C "$APP_DIR" show origin/master:script/deploy > "$1" && [ -s "$1" ]
 }
-run_detached() {   # run_detached ARGS...: origin/master's script/deploy with ARGS, detached, its output shown as it goes
-  local copy log pid rc=0
-  copy="$(master_copy)"
-  log="$LOG.$(date +%Y%m%d-%H%M%S).$$"
-  : > "$log"
-  ANTCAT_DEPLOY_FROM_MASTER="$copy" ANTCAT_DIR="$APP_DIR" nohup bash "$copy" "$@" > "$log" 2>&1 < /dev/null &
-  pid=$!
-  tail -n +1 -f --pid="$pid" "$log" || true
-  wait "$pid" || rc=$?
+run_deploy() {   # run_deploy ARGS...: origin/master's script/deploy with ARGS, in the foreground of the detached part
+  local copy rc=0
+  copy="$(mktemp "${TMPDIR:-/tmp}/antcat-deploy.XXXXXX")"
+  if ! script_of_master "$copy"; then rm -f "$copy"; echo "ci-deploy-production: no script/deploy on origin/master; nothing deployed"; return 1; fi
+  ANTCAT_DEPLOY_FROM_MASTER="$copy" ANTCAT_DIR="$APP_DIR" bash "$copy" "$@" < /dev/null || rc=$?
+  rm -f "$copy"
   return "$rc"
 }
+deploy_and_decide() {   # the detached part: deploy, and roll back a failed deploy that came without a migration
+  local before after saved rc=0
+  before="$(git -C "$APP_DIR" rev-parse HEAD)"
+  run_deploy || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 75 ] && rc=1   # 75 means "held or in a window" to the workflow, and only this script says that
+  after="$(git -C "$APP_DIR" rev-parse HEAD)"
+  saved="$(cat "$ROLLBACK_FILE" 2>/dev/null || true)"
+  if [ "$after" = "$before" ] || [ "$saved" != "$before" ]; then
+    echo "ci-deploy-production: the deploy failed (exit $rc) before the new commit was checked out; nothing to roll back"
+    return "$rc"
+  fi
+  if [ -n "$(git -C "$APP_DIR" diff --name-only "$before" "$after" -- db/migrate)" ]; then
+    echo "ci-deploy-production: the deploy failed (exit $rc) and came with a migration: NOT rolled back by itself."
+    echo "ci-deploy-production: look at the code and the database together; the output above gives the rollback command."
+    return "$rc"
+  fi
+  echo "ci-deploy-production: the deploy failed (exit $rc), no migration came with it: rolling back to ${before:0:9}"
+  if run_deploy --rollback; then
+    echo "ci-deploy-production: rolled back to ${before:0:9}; antcat.org runs the commit it ran before"
+    return 70
+  fi
+  echo "ci-deploy-production: the rollback failed too; antcat.org needs a person now (script/deploy --rollback by hand)"
+  return 1
+}
 
-before="$(git -C "$APP_DIR" rev-parse HEAD)"
-rc=0
-run_detached || rc=$?
-[ "$rc" -eq 0 ] && exit 0
-[ "$rc" -eq 75 ] && rc=1   # 75 means "held or in a window" to the workflow, and only this script says that
-
-after="$(git -C "$APP_DIR" rev-parse HEAD)"
-saved="$(cat "$ROLLBACK_FILE" 2>/dev/null || true)"
-if [ "$after" = "$before" ] || [ "$saved" != "$before" ]; then
-  echo "ci-deploy-production: the deploy failed (exit $rc) before the new commit was checked out; nothing to roll back" >&2
-  exit "$rc"
-fi
-if [ -n "$(git -C "$APP_DIR" diff --name-only "$before" "$after" -- db/migrate)" ]; then
-  echo "ci-deploy-production: the deploy failed (exit $rc) and came with a migration: NOT rolled back by itself." >&2
-  echo "ci-deploy-production: look at the code and the database together; the output above gives the rollback command." >&2
-  exit "$rc"
-fi
-echo "ci-deploy-production: the deploy failed (exit $rc), no migration came with it: rolling back to ${before:0:9}" >&2
-if run_detached --rollback; then
-  echo "ci-deploy-production: rolled back to ${before:0:9}; antcat.org runs the commit it ran before" >&2
-  exit 70
-fi
-echo "ci-deploy-production: the rollback failed too; antcat.org needs a person now (script/deploy --rollback by hand)" >&2
-exit 1
+log="$LOG.$(date +%Y%m%d-%H%M%S).$$"
+status="$log.status"
+: > "$log"
+# The hangup of a dropped SSH session must not reach the deploy or the rollback; they write to the log, not the session.
+( trap '' HUP PIPE; rc=0; deploy_and_decide > "$log" 2>&1 || rc=$?; echo "$rc" > "$status" ) < /dev/null &
+pid=$!
+tail -n +1 -f --pid="$pid" "$log" || true
+wait "$pid" || true
+rc="$(cat "$status" 2>/dev/null || echo 1)"
+exit "$rc"

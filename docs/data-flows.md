@@ -95,8 +95,10 @@ tests on every push.
   no blocking issues, not during the export window (02:45 to 03:45 Pacific), and a `Rollback:` line in the PR text.
 - Production (since road map D4, 2026-11-29): a merge into master deploys antcat.org (`deploy-production.yml`, through
   a key whose only command is `/usr/local/sbin/antcat-ci-deploy-production`): origin/master with origin/master's
-  `script/deploy`. It refuses while production is held (`/root/antcat-prod-hold`, the AntCat chat's data writes),
-  during the AntWeb export (02:45 to 03:45 Pacific) and the Sunday reboot (04:25 to 04:45); the workflow asks again
-  every 10 minutes for 2 hours. A failed deploy without a migration rolls back by itself; with one it waits for a person.
+  `script/deploy`. It refuses while production is held (`/root/antcat-prod-hold`, the AntCat chat's data writes) and
+  from 30 minutes before the AntWeb export (02:45 to 03:45 Pacific) and the Sunday reboot (04:25 to 04:45); the workflow
+  asks again every 10 minutes for 2 hours. A failed deploy without a migration rolls back by itself (detached on the
+  server, so a dropped connection does not stop it); with one it waits for a person. The installed copy in
+  /usr/local/sbin is not updated by a merge: it warns in each run when origin/master's copy differs (reinstall it).
   Then `https://www.antcat.org/v1` is checked from outside. Changes to Markdown files and specs alone deploy nothing.
   Until the key's secrets exist (GitHub Environment `antcat-production`), deploy by hand with `script/deploy`.
