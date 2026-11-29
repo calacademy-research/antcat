@@ -68,6 +68,10 @@ class StagingTest(unittest.TestCase):
         self.assertFalse(gate.no_site_code(["app/models/taxon.rb", "spec/models/taxon_spec.rb"]))
         self.assertFalse(gate.no_site_code(["e2e/test_api.py"]))   # proved only by running them on staging
         self.assertFalse(gate.no_site_code([]))
+        # production's deploy: nothing of it runs on staging (road map D4)
+        self.assertTrue(gate.no_site_code([".github/workflows/deploy-production.yml", "script/ci-deploy-production", "spec/script/deploy_test.sh"]))
+        self.assertFalse(gate.no_site_code(["script/ci-deploy-staging"]))   # runs on staging: proved there
+        self.assertFalse(gate.no_site_code(["script/deploy"]))
 
 
 class OtherChecksTest(unittest.TestCase):

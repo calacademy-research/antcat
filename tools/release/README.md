@@ -28,6 +28,7 @@ has the same limit.
 2. Check the coordination board (AntWeb and AntCat chats share antcat-staging), then put the head on staging:
    `git push -f origin <head sha>:staging`. Deploy staging deploys it and runs the end-to-end tests.
 3. `python3 tools/release/gate.py N`: GATE OPEN.
-4. Merge, then deploy by hand (`script/deploy`, staging first) until production deploys itself (road map D4).
+4. Merge: production deploys itself (`deploy-production.yml`, road map D4; `docs/data-flows.md` section 6). Until its
+   key is set up, deploy by hand (`script/deploy`).
 
 Tests: `python3 -m unittest tools/release/test_gate.py` (also in CI).
