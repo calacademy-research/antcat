@@ -729,6 +729,90 @@ check "  and does not deploy" not grep -q "master copy" <<<"$CI_OUT"
 check "the installed script reads no setting from the environment" not grep -q 'ANTCAT_HOLD_FILE\|ANTCAT_DEPLOY_CMD\|\${ANTCAT_DIR' "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/script/ci-deploy-staging"
 rm -rf "$T"
 
+# script/ci-deploy-production (road map D4, 2026-11-29): the forced command of GitHub's production deploy key. A copy
+# with its paths and its clock rewritten; origin/master holds a fake script/deploy that saves the running commit and
+# checks out origin/master like the real one (or fails early, or late), and rolls back on --rollback.
+prod_sandbox() { # prod_sandbox [migration]: origin/master is commit B on top of A; with "migration" B adds db/migrate/
+  T="$(mktemp -d)"
+  git init -q --bare -b master "$T/origin.git"; git init -q -b master "$T/work"
+  git -C "$T/work" config user.email t@example.org; git -C "$T/work" config user.name test
+  mkdir -p "$T/work/script" "$T/work/db/migrate"
+  cat > "$T/work/script/deploy" <<'FAKE'
+#!/usr/bin/env bash
+echo "master copy: [$*] from=$(basename "$ANTCAT_DEPLOY_FROM_MASTER")"
+if [ "${1:-}" = "--rollback" ]; then git -C "$ANTCAT_DIR" checkout -q "$(cat "$FAKE_ROLLBACK")"; echo "rolled back"; exit "${FAKE_RB_RC:-0}"; fi
+[ -n "${FAKE_EARLY:-}" ] && { echo "refused early"; exit 1; }
+git -C "$ANTCAT_DIR" rev-parse HEAD > "$FAKE_ROLLBACK"
+git -C "$ANTCAT_DIR" checkout -q --detach origin/master
+exit "${FAKE_RC:-0}"
+FAKE
+  touch "$T/work/db/migrate/.keep"
+  git -C "$T/work" add -A; git -C "$T/work" commit -qm "A"
+  git -C "$T/work" remote add origin "$T/origin.git"; git -C "$T/work" push -q origin master 2>/dev/null
+  git clone -q "$T/origin.git" "$T/server"; git -C "$T/server" checkout -q --detach
+  PA="$(git -C "$T/server" rev-parse HEAD)"
+  if [ "${1:-}" = migration ]; then echo "class X; end" > "$T/work/db/migrate/20261129_x.rb"; else echo b > "$T/work/b.txt"; fi
+  git -C "$T/work" add -A; git -C "$T/work" commit -qm "B"; git -C "$T/work" push -q origin master 2>/dev/null
+  PB="$(git -C "$T/work" rev-parse HEAD)"
+  # shellcheck disable=SC2016
+  sed -e "s|^HOLD=/root/antcat-prod-hold|HOLD=$T/hold|" -e "s|^APP_DIR=/var/www/antcat-2|APP_DIR=$T/server|" \
+      -e "s|^LOG=/root/antcat-ci-deploy.log|LOG=$T/ci.log|" -e "s|^ROLLBACK_FILE=/root/antcat-rollback-commit.txt|ROLLBACK_FILE=$T/rollback|" \
+      -e 's|^now() {.*|now() { echo "${FAKE_NOW:-3 1200}"; }|' \
+      "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/script/ci-deploy-production" > "$T/ci"
+  chmod +x "$T/ci"
+}
+prod_run() { ci_run env TMPDIR="$T" FAKE_ROLLBACK="$T/rollback" "$@" "$T/ci"; }
+
+TESTS=$((TESTS + 1)); echo "TEST: ci-deploy-production deploys origin/master with origin/master's script, outside the windows"
+prod_sandbox
+check "the sandbox copy has the paths and the clock rewritten" [ "$(grep -c "^HOLD=$T/hold\|^APP_DIR=$T/server\|^LOG=$T/ci.log\|^ROLLBACK_FILE=$T/rollback\|FAKE_NOW" "$T/ci")" -eq 5 ]
+prod_run
+check "exits 0" [ "$CI_RC" -eq 0 ]
+check "runs origin/master's copy with no arguments" grep -q "master copy: \[\] from=antcat-deploy\.[A-Za-z0-9]\{6\}" <<<"$CI_OUT"
+check "  and the server runs origin/master" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PB" ]
+ci_run env TMPDIR="$T" SSH_ORIGINAL_COMMAND="cat /etc/shadow" "$T/ci"
+check "refuses any other command (64)" [ "$CI_RC" -eq 64 ]
+ci_run env TMPDIR="$T" "$T/ci" --ref staging
+check "refuses arguments (64)" [ "$CI_RC" -eq 64 ]
+for w in "3 0245" "3 0344" "7 0430"; do
+  prod_run FAKE_NOW="$w"
+  check "refuses at $w (75)" [ "$CI_RC" -eq 75 ]
+done
+check "  says why" grep -q "weekly reboot" <<<"$CI_OUT"
+for w in "3 0244" "3 0345" "7 0445" "3 0430"; do
+  prod_run FAKE_NOW="$w"
+  check "deploys at $w" [ "$CI_RC" -eq 0 ]
+done
+echo "AntCat chat: adjectives write, until 08:00" > "$T/hold"
+prod_run
+check "a hold stops it (75)" [ "$CI_RC" -eq 75 ]
+check "  says who holds production" grep -q "adjectives write" <<<"$CI_OUT"
+rm -rf "$T"
+
+TESTS=$((TESTS + 1)); echo "TEST: ci-deploy-production rolls back a failed deploy by itself, unless it came with a migration"
+prod_sandbox
+prod_run FAKE_RC=1
+check "a failed deploy without a migration exits 70" [ "$CI_RC" -eq 70 ]
+check "  and the server runs the commit it ran before" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PA" ]
+check "  and says so" grep -q "rolled back to ${PA:0:9}" <<<"$CI_OUT"
+prod_run FAKE_RC=1 FAKE_RB_RC=1
+check "a failed rollback exits 1 and asks for a person" [ "$CI_RC" -eq 1 ] && grep -q "needs a person" <<<"$CI_OUT"
+rm -rf "$T"
+prod_sandbox migration
+prod_run FAKE_RC=1
+check "a failed deploy with a migration is not rolled back (exit 1)" [ "$CI_RC" -eq 1 ]
+check "  the server stays on the new commit for a person to look at" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PB" ]
+check "  and says so" grep -q "came with a migration: NOT rolled back" <<<"$CI_OUT"
+rm -rf "$T"
+prod_sandbox
+prod_run FAKE_EARLY=1
+check "a deploy that fails before the checkout exits 1" [ "$CI_RC" -eq 1 ]
+check "  with nothing to roll back" grep -q "nothing to roll back" <<<"$CI_OUT"
+check "  and the server is unchanged" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PA" ]
+# shellcheck disable=SC2016
+check "the installed script reads no setting from the environment" not grep -q 'FAKE_\|ANTCAT_HOLD_FILE\|\${ANTCAT_DIR' "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/script/ci-deploy-production"
+rm -rf "$T"
+
 echo
 echo "$TESTS tests, $FAILS failed checks"
 [ "$FAILS" -eq 0 ]

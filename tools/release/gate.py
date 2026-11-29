@@ -49,6 +49,9 @@ NO_SITE_FILES = [
     ".rubocop.yml", ".rubocop_todo.yml",
     ".github/workflows/main.yml", ".github/workflows/release-gate.yml", ".github/workflows/claude-review.yml",
     ".github/workflows/release.yml", ".github/scripts/claude_review.py",
+    # production's deploy (road map D4): nothing of it runs on staging, so a staging run proves nothing about it;
+    # script/ci-deploy-production is installed on antcat-prod by hand, outside the checkout
+    ".github/workflows/deploy-production.yml", "script/ci-deploy-production",
 ]   # not deploy-staging.yml or e2e-staging.yml: a change to them is proved by a staging run
 
 

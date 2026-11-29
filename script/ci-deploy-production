@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# The only thing GitHub's production deploy job can run on antcat-prod (road map step D4, 2026-11-29): the forced
+# command of its key in /root/.ssh/authorized_keys. Installed OUTSIDE the checkout, by hand, once:
+#   install -o root -g root -m 755 /var/www/antcat-2/script/ci-deploy-production /usr/local/sbin/antcat-ci-deploy-production
+#   command="/usr/local/sbin/antcat-ci-deploy-production",restrict ssh-ed25519 AAAA... github-deploy-antcat-production
+# It deploys origin/master with origin/master's script/deploy (reviewed and merged code, run from a temporary copy as
+# ci-deploy-staging does) and nothing else: no branch, no argument.
+#
+# It refuses, and changes nothing (exit 75), while
+#   - production is held: the file /root/antcat-prod-hold exists (the AntCat chat or a person is writing to the
+#     database; its first line says who and why; remove it to release production), or
+#   - the AntWeb export copies the database (02:45 to 03:45 Pacific, as tools/release/gate.py), or the Sunday weekly
+#     reboot of antcat-prod runs (04:25 to 04:45 Pacific).
+# The workflow waits and asks again (.github/workflows/deploy-production.yml).
+#
+# When the deploy fails after the new commit was checked out, and no migration came with it, it rolls back by itself
+# (script/deploy --rollback, from origin/master's copy) and exits 70. With a migration it never does: the code and the
+# database must be looked at together first (script/deploy's rule); the job fails and its output gives the command.
+#
+# The deploy runs detached from the SSH session (nohup, its own log /root/antcat-ci-deploy.log.<date-time>); two deploys
+# never run at once (script/deploy's lock). Exit codes: script/deploy's; 75 held or in a window; 70 failed and rolled
+# back; 64 when not run as the forced command of the deploy key. No settings from the environment (the installed copy
+# runs as root): the tests run a copy with the paths and the clock below rewritten (spec/script/deploy_test.sh).
+set -Eeuo pipefail
+
+HOLD=/root/antcat-prod-hold
+APP_DIR=/var/www/antcat-2
+LOG=/root/antcat-ci-deploy.log
+ROLLBACK_FILE=/root/antcat-rollback-commit.txt
+now() { TZ=America/Los_Angeles date '+%u %H%M'; }   # day of the week (7 = Sunday) and the time, Pacific
+
+if [ "$#" -ne 0 ] || { [ -n "${SSH_ORIGINAL_COMMAND:-}" ] && [ "${SSH_ORIGINAL_COMMAND}" != "deploy" ]; }; then
+  echo "ci-deploy-production: takes no arguments (it deploys origin/master and nothing else)" >&2
+  exit 64
+fi
+
+if [ -e "$HOLD" ]; then
+  echo "ci-deploy-production: production is held, nothing deployed: $(head -n 1 "$HOLD" 2>/dev/null || true)" >&2
+  echo "ci-deploy-production: remove $HOLD to release it (and update the board)" >&2
+  exit 75
+fi
+read -r day hhmm <<< "$(now)"
+hhmm=$((10#$hhmm))
+if [ "$hhmm" -ge 245 ] && [ "$hhmm" -lt 345 ]; then
+  echo "ci-deploy-production: 02:45 to 03:45 Pacific, the AntWeb export copies the database; nothing deployed" >&2
+  exit 75
+fi
+if [ "$day" -eq 7 ] && [ "$hhmm" -ge 425 ] && [ "$hhmm" -lt 445 ]; then
+  echo "ci-deploy-production: Sunday 04:25 to 04:45 Pacific, the weekly reboot; nothing deployed" >&2
+  exit 75
+fi
+
+umask 022
+git -C "$APP_DIR" fetch -q origin master || { echo "ci-deploy-production: cannot fetch origin/master; nothing deployed" >&2; exit 1; }
+master_copy() {
+  local copy
+  copy="$(mktemp "${TMPDIR:-/tmp}/antcat-deploy.XXXXXX")"
+  git -C "$APP_DIR" show origin/master:script/deploy > "$copy" || { rm -f "$copy"; echo "ci-deploy-production: no script/deploy on origin/master" >&2; exit 1; }
+  echo "$copy"
+}
+run_detached() {   # run_detached ARGS...: origin/master's script/deploy with ARGS, detached, its output shown as it goes
+  local copy log pid rc=0
+  copy="$(master_copy)"
+  log="$LOG.$(date +%Y%m%d-%H%M%S).$$"
+  : > "$log"
+  ANTCAT_DEPLOY_FROM_MASTER="$copy" ANTCAT_DIR="$APP_DIR" nohup bash "$copy" "$@" > "$log" 2>&1 < /dev/null &
+  pid=$!
+  tail -n +1 -f --pid="$pid" "$log" || true
+  wait "$pid" || rc=$?
+  return "$rc"
+}
+
+before="$(git -C "$APP_DIR" rev-parse HEAD)"
+rc=0
+run_detached || rc=$?
+[ "$rc" -eq 0 ] && exit 0
+[ "$rc" -eq 75 ] && rc=1   # 75 means "held or in a window" to the workflow, and only this script says that
+
+after="$(git -C "$APP_DIR" rev-parse HEAD)"
+saved="$(cat "$ROLLBACK_FILE" 2>/dev/null || true)"
+if [ "$after" = "$before" ] || [ "$saved" != "$before" ]; then
+  echo "ci-deploy-production: the deploy failed (exit $rc) before the new commit was checked out; nothing to roll back" >&2
+  exit "$rc"
+fi
+if [ -n "$(git -C "$APP_DIR" diff --name-only "$before" "$after" -- db/migrate)" ]; then
+  echo "ci-deploy-production: the deploy failed (exit $rc) and came with a migration: NOT rolled back by itself." >&2
+  echo "ci-deploy-production: look at the code and the database together; the output above gives the rollback command." >&2
+  exit "$rc"
+fi
+echo "ci-deploy-production: the deploy failed (exit $rc), no migration came with it: rolling back to ${before:0:9}" >&2
+if run_detached --rollback; then
+  echo "ci-deploy-production: rolled back to ${before:0:9}; antcat.org runs the commit it ran before" >&2
+  exit 70
+fi
+echo "ci-deploy-production: the rollback failed too; antcat.org needs a person now (script/deploy --rollback by hand)" >&2
+exit 1
