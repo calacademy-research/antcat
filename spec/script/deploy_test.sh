@@ -804,7 +804,10 @@ prod_sandbox migration
 prod_run FAKE_RC=1
 check "a failed deploy with a migration is not rolled back (exit 1)" [ "$CI_RC" -eq 1 ]
 check "  the server stays on the new commit for a person to look at" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PB" ]
-check "  and says so" grep -q "came with a migration: NOT rolled back" <<<"$CI_OUT"
+check "  and says so" grep -q "came with a database or search-index change (db/, solr/): NOT rolled back" <<<"$CI_OUT"
+git -C "$T/server" checkout -q --detach "$PA"
+prod_run FAKE_RC=70
+check "a 70 from script/deploy itself, not rolled back, is not reported as rolled back (exit 1)" [ "$CI_RC" -eq 1 ]
 rm -rf "$T"
 prod_sandbox
 # the deploy and the rollback decision run detached: a session that goes away mid-deploy does not stop them (review of #1636)

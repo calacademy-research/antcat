@@ -77,15 +77,19 @@ deploy_and_decide() {   # the detached part: deploy, and roll back a failed depl
   before="$(git -C "$APP_DIR" rev-parse HEAD)"
   run_deploy || rc=$?
   [ "$rc" -eq 0 ] && return 0
-  [ "$rc" -eq 75 ] && rc=1   # 75 means "held or in a window" to the workflow, and only this script says that
+  # 75 ("held or in a window") and 70 ("failed and rolled back") mean something to the workflow; only this script says them
+  { [ "$rc" -eq 75 ] || [ "$rc" -eq 70 ]; } && rc=1
   after="$(git -C "$APP_DIR" rev-parse HEAD)"
   saved="$(cat "$ROLLBACK_FILE" 2>/dev/null || true)"
   if [ "$after" = "$before" ] || [ "$saved" != "$before" ]; then
     echo "ci-deploy-production: the deploy failed (exit $rc) before the new commit was checked out; nothing to roll back"
     return "$rc"
   fi
-  if [ -n "$(git -C "$APP_DIR" diff --name-only "$before" "$after" -- db/migrate)" ]; then
-    echo "ci-deploy-production: the deploy failed (exit $rc) and came with a migration: NOT rolled back by itself."
+  # script/deploy saves the running commit to ROLLBACK_FILE (its step 2) before it checks out the new one (step 4).
+  # What the database or the search index keeps (db/: migrations, schema, seeds; solr/: the search schema) is not
+  # undone by going back to old code: then a person decides.
+  if [ -n "$(git -C "$APP_DIR" diff --name-only "$before" "$after" -- db solr)" ]; then
+    echo "ci-deploy-production: the deploy failed (exit $rc) and came with a database or search-index change (db/, solr/): NOT rolled back by itself."
     echo "ci-deploy-production: look at the code and the database together; the output above gives the rollback command."
     return "$rc"
   fi
@@ -98,10 +102,12 @@ deploy_and_decide() {   # the detached part: deploy, and roll back a failed depl
   return 1
 }
 
+find "$(dirname "$LOG")" -maxdepth 1 -name "$(basename "$LOG").*" -mtime +60 -delete 2>/dev/null || true   # keep 60 days
 log="$LOG.$(date +%Y%m%d-%H%M%S).$$"
 status="$log.status"
 : > "$log"
 # The hangup of a dropped SSH session must not reach the deploy or the rollback; they write to the log, not the session.
+# (antcat-prod's logind keeps processes after a logout: KillUserProcesses=no, Ubuntu's default.)
 ( trap '' HUP PIPE; rc=0; deploy_and_decide > "$log" 2>&1 || rc=$?; echo "$rc" > "$status" ) < /dev/null &
 pid=$!
 tail -n +1 -f --pid="$pid" "$log" || true
