@@ -70,7 +70,7 @@ jobs:
             exit 1
           fi
           if [ "$rc" -eq 255 ]; then
-            echo "::error::ssh could not log in to antcat-prod (exit 255: network, or a changed host key); nothing ran there. Run this workflow again."
+            echo "::error::ssh ended with exit 255: it could not log in (network, a changed host key), or the connection dropped during the deploy, which then went on by itself on the server. The outcome is unknown here: read the log and .status file named at the top of the output above (on antcat-prod), or ask for them, before running this workflow again."
             exit 1
           fi
           [ "$rc" -eq 0 ] || { echo "::error::script/deploy failed (exit $rc); its output above gives the rollback command."; exit "$rc"; }

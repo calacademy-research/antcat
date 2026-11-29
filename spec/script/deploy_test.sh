@@ -745,6 +745,7 @@ if [ "${1:-}" = "--rollback" ]; then git -C "$ANTCAT_DIR" checkout -q "$(cat "$F
 [ -n "${FAKE_LOCKED:-}" ] && { echo "deploy: another deploy is running (lock /run/antcat-deploy.lock)"; exit 1; }
 git -C "$ANTCAT_DIR" rev-parse HEAD > "$FAKE_ROLLBACK"
 git -C "$ANTCAT_DIR" checkout -q --detach origin/master
+[ -n "${FAKE_LOCK_WORDS:-}" ] && echo "note: another deploy is running elsewhere"
 [ -n "${FAKE_SLOW:-}" ] && sleep 2
 exit "${FAKE_RC:-0}"
 FAKE
@@ -853,7 +854,18 @@ sed -i 's|^now() {.*|now() { if [ -e "$(dirname "$LOG")/started" ]; then echo "3
 prod_run FAKE_RC=1
 check "a deploy failing inside the export window is not rolled back by itself (exit 1)" [ "$CI_RC" -eq 1 ]
 check "  says to roll back by hand after the window" grep -q "inside the export or reboot window" <<<"$CI_OUT"
+check "  and names its log and result file" grep -q "ci-deploy-production: log .*ci.log.*, result in .*status" <<<"$CI_OUT"
 check "  and the server stays on the new commit" [ "$(git -C "$T/server" rev-parse HEAD)" = "$PB" ]
+rm -rf "$T"
+prod_sandbox
+# shellcheck disable=SC2016
+sed -i 's|^now() {.*|now() { if [ -e "$(dirname "$LOG")/started" ]; then echo "3 0244"; else touch "$(dirname "$LOG")/started"; echo "3 0200"; fi; }|' "$T/ci"
+prod_run FAKE_RC=1
+check "a deploy failing at 02:44 is not rolled back by itself (the rollback could run into the export)" [ "$CI_RC" -eq 1 ]
+rm -rf "$T"
+prod_sandbox
+prod_run FAKE_RC=1 FAKE_LOCK_WORDS=1
+check "lock words in the log after a checkout are no reason to ask again: the rollback decision runs (70)" [ "$CI_RC" -eq 70 ]
 rm -rf "$T"
 prod_sandbox
 prod_run FAKE_EARLY=1

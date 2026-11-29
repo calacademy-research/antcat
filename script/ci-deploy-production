@@ -80,19 +80,20 @@ run_deploy() {   # run_deploy REF ARGS...: REF's script/deploy with ARGS, in the
   rm -f "$copy"
   return "$rc"
 }
-in_window() {   # true while the export copies the database or the Sunday reboot runs (no margin: for a rollback decision)
-  local d t
+in_window() {   # true from 30 minutes before the export or the Sunday reboot until its end: a rollback could still be
+  local d t     # running when it starts (a rollback may rebuild the image and wait for its health check)
   read -r d t <<< "$(now)"
   t=$((10#$t))
-  { [ "$t" -ge 245 ] && [ "$t" -lt 345 ]; } || { [ "$d" -eq 7 ] && [ "$t" -ge 425 ] && [ "$t" -lt 445 ]; }
+  { [ "$t" -ge 215 ] && [ "$t" -lt 345 ]; } || { [ "$d" -eq 7 ] && [ "$t" -ge 355 ] && [ "$t" -lt 445 ]; }
 }
 deploy_and_decide() {   # the detached part: deploy, and roll back a failed deploy that came without a migration
   local before after saved rc=0
   before="$(git -C "$APP_DIR" rev-parse HEAD)"
   run_deploy origin/master || rc=$?
   [ "$rc" -eq 0 ] && return 0
-  # A deploy by hand took script/deploy's lock between the check above and this run: ask again later, not a failure.
-  if grep -q "another deploy is running" "$log" 2> /dev/null; then
+  # A deploy by hand took script/deploy's lock between the check above and this run: ask again later, not a failure
+  # (only while the running commit is unchanged: this run checked nothing out).
+  if [ "$(git -C "$APP_DIR" rev-parse HEAD)" = "$before" ] && grep -q "another deploy is running" "$log" 2> /dev/null; then
     echo "ci-deploy-production: another deploy took the lock first; nothing deployed by this run"
     return 75
   fi
@@ -118,7 +119,7 @@ deploy_and_decide() {   # the detached part: deploy, and roll back a failed depl
     return "$rc"
   fi
   if in_window; then
-    echo "ci-deploy-production: the deploy failed (exit $rc) inside the export or reboot window: NOT rolled back by itself now; roll back by hand after the window"
+    echo "ci-deploy-production: the deploy failed (exit $rc) inside the export or reboot window or the 30 minutes before it: NOT rolled back by itself; roll back by hand after the window"
     return "$rc"
   fi
   echo "ci-deploy-production: the deploy failed (exit $rc), no migration came with it: rolling back to ${before:0:9}"
@@ -135,6 +136,7 @@ find "$(dirname "$LOG")" -maxdepth 1 -name "$(basename "$LOG").*" -mtime +60 -de
 log="$LOG.$(date +%Y%m%d-%H%M%S).$$"
 status="$log.status"
 : > "$log"
+echo "ci-deploy-production: log $log, result in $status (they stay if this session is cut off)"
 # The hangup of a dropped SSH session must not reach the deploy or the rollback; they write to the log, not the session.
 # (antcat-prod's logind keeps processes after a logout: KillUserProcesses=no, Ubuntu's default.)
 ( trap '' HUP PIPE; rc=0; deploy_and_decide > "$log" 2>&1 || rc=$?; echo "$rc" > "$status" ) < /dev/null &
