@@ -17,10 +17,12 @@ $(() => {
       header: `<h5 class="text-base font-bold">
   Taxon results <small>(first 10)</small>
 </h5>`,
-      empty: `<div class="text-sm p-2">
+      empty: () => (AntCat.cloudflareChallenged
+        ? `<div class="text-sm p-2">${AntCat.cloudflareChallengeMessage}</div>`
+        : `<div class="text-sm p-2">
   <div class="mb-2">Unable to find any taxa that match the current query</div>
   <a class="!text-ac-blue-text" href="/catalog/search">Show advanced search form</a>
-</div>`,
+</div>`),
       suggestion: (taxon) => `<p><span class='${taxon.css_classes}'>${taxon.name_with_fossil}</span> <small>${AntCat.escapeHtml(taxon.author_citation)}</small></p>`,
     },
   }
@@ -41,7 +43,9 @@ $(() => {
     source: protonyms.ttAdapter(),
     templates: {
       header: '<h5 class="text-base font-bold mt-4">Protonym results <small>(first 10)</small></h5>',
-      empty: '<div class="text-sm p-2">Unable to find any protonyms that match the current query</div>',
+      empty: () => (AntCat.cloudflareChallenged
+        ? ''
+        : '<div class="text-sm p-2">Unable to find any protonyms that match the current query</div>'),
       suggestion: (protonym) => `<p><span class='protonym'>${protonym.name_with_fossil}</span> <small>${AntCat.escapeHtml(protonym.author_citation)}</small></p>`,
     },
   }

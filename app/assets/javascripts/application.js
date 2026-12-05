@@ -8,3 +8,4 @@
 //= require all_pages/catalog_autocompletion
 //= require all_pages/reference_autocompletion
 //= require all_pages/global
+//= require all_pages/cloudflare_challenge
