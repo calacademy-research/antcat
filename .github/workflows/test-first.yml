@@ -1,0 +1,122 @@
+name: Test first
+
+# Release gate check 6 (tools/release/README.md; Brian Fisher, 2026-12-05; the same rule as AntWeb's check 11, AntWeb
+# PR #427). A pull request that changes code must bring a test that FAILS on the code before the change and passes
+# after it: tools/release/test_first.py runs the PR's added or changed specs (browser specs included), Python tests
+# under tools/ and shell tests under spec/ on a copy of base (where the PR leaves master) with the PR's spec files,
+# then on the head. No secrets, and no PR code ever runs against production; end-to-end tests (e2e/) are not run here.
+# This job decides no exemption and reads nothing of the PR discussion: the PR's own code runs in it (Gemfile, yarn, the specs), so its
+# result is evidence from a trusted contributor's PR, not a security boundary. Brian's exemption comment is read by the
+# release gate itself (check 6), from master's code (review of #1643).
+# The tool runs isolated (python3 -I): a file the PR adds next to it cannot stand in for a module it imports (review of
+# #1643).
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Base commit (the code before the change)"
+        required: true
+      head:
+        description: "Head commit (the code after the change)"
+        required: true
+
+concurrency:
+  group: test-first-${{ github.event.pull_request.number || github.event.inputs.head }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RAILS_ENV: test
+  NODE_ENV: test
+  DB_PORT: 33306
+  DB_USER: root
+  DB_PASSWORD: root
+  # both sides (the head and the base worktree) use the gems installed for the head; a side whose Gemfile.lock
+  # differs installs the rest
+  BUNDLE_PATH: ${{ github.workspace }}/vendor/bundle
+
+jobs:
+  test-first:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 33306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Base and what to run
+        env:
+          INPUT_BASE: ${{ github.event.inputs.base }}
+        run: |
+          set -euo pipefail
+          git fetch -q origin master
+          if [ -n "${INPUT_BASE:-}" ]; then base="$INPUT_BASE"; else base=$(git merge-base origin/master "$HEAD_SHA"); fi
+          echo "BASE_SHA=$base" >> "$GITHUB_ENV"
+          python3 -I tools/release/test_first.py plan --base "$base" --head "$HEAD_SHA" --json /tmp/plan.json
+          python3 - <<'EOF' >> "$GITHUB_ENV"
+          import json
+          p = json.load(open("/tmp/plan.json"))
+          needed = bool(p["code_files"])
+          print(f"TF_RSPEC={'1' if needed and p['tests']['rspec'] else ''}")
+          EOF
+
+      - uses: actions/setup-node@v5
+        if: env.TF_RSPEC == '1'
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+
+      - name: Setup Ruby
+        if: env.TF_RSPEC == '1'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: 4.0.7
+          bundler-cache: true
+
+      - name: Start Solr 10 (core `test` from solr/configsets/antcat)
+        if: env.TF_RSPEC == '1'
+        run: |
+          docker run -d --name solr -p 8981:8983 -e SOLR_MODE=user-managed \
+            -v "$GITHUB_WORKSPACE/solr/configsets/antcat:/configsets/antcat:ro" \
+            solr:10.0 solr-precreate test /configsets/antcat
+          for i in $(seq 1 60); do curl -fs http://localhost:8981/solr/test/admin/ping > /dev/null && break; sleep 2; done
+          curl -fs http://localhost:8981/solr/test/admin/ping > /dev/null || { docker logs solr 2>&1 | tail -40; exit 1; }
+
+      - name: Test first (red on the old code, green on the new)
+        run: |
+          set -uo pipefail
+          extra=""
+          [ "${TF_RSPEC:-}" = 1 ] && extra="--rspec"
+          python3 -I tools/release/test_first.py run --base "$BASE_SHA" --head "$HEAD_SHA" \
+            --json /tmp/test-first.json $extra | tee /tmp/test-first.txt
+          code=${PIPESTATUS[0]}
+          { echo '## Test first'; echo; echo '```'; cat /tmp/test-first.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          first=$(head -1 /tmp/test-first.txt)
+          if [ "$code" = 0 ]; then echo "::notice title=test first::$first"; else echo "::error title=test first::$first"; fi
+          exit "$code"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-first
+          path: /tmp/test-first.json
+          if-no-files-found: ignore

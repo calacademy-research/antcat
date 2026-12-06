@@ -20,16 +20,29 @@ Prints one line per check and then GATE OPEN or GATE CLOSED (exit 0 or 1). The s
  4. window    Not between 02:45 and 03:45 Pacific: antcat-export copies the database at 03:00 for AntWeb's 05:00
               import, and production must not change under it (it matters once merging deploys production, D4).
  5. rollback  The PR text has a "Rollback:" line.
+ 6. testfirst A PR that changes code brings a test that FAILED on the code before the change (Brian Fisher,
+              2026-12-05, after Joe Russack's review; AntWeb's check 11): the newest "Test first" run of the head, started
+              by the pull request itself, passed (tools/release/test_first.py: a spec red on base, green on the head). The
+              only way past: a PR comment from Brian's account, `Test-first: exempt <head sha> (Brian <date>: <words>)`.
+              Docs, specs, tests and VERSION alone need nothing. A PR that changes the check itself (test_first.py or its
+              workflow) produces its own result, so it passes only with Brian's exemption.
 
 Read-only: it reads the GitHub API (through the gh command line tool) and nothing else.
 """
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 from zoneinfo import ZoneInfo
+
+# check 6 shares its rules (what is code, the exemption line, the check's own files) with the Test first workflow
+_spec = importlib.util.spec_from_file_location("test_first", Path(__file__).with_name("test_first.py"))
+test_first = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(test_first)
 
 REPO = "calacademy-research/antcat"
 PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -48,7 +61,7 @@ NO_SITE_DIRS = ["doc/", "docs/", "spec/", "tools/release/", "release-notes/"]
 NO_SITE_FILES = [
     ".rubocop.yml", ".rubocop_todo.yml",
     ".github/workflows/main.yml", ".github/workflows/release-gate.yml", ".github/workflows/claude-review.yml",
-    ".github/workflows/release.yml", ".github/scripts/claude_review.py",
+    ".github/workflows/release.yml", ".github/scripts/claude_review.py", ".github/workflows/test-first.yml",
     # production's deploy (road map D4): nothing of it runs on staging, so a staging run proves nothing about it;
     # script/ci-deploy-production is installed on antcat-prod by hand, outside the checkout
     ".github/workflows/deploy-production.yml", "script/ci-deploy-production",
@@ -136,6 +149,28 @@ def has_rollback(body):
     return bool(re.search(r"(?im)^[^\w\n]*rollback[^\w\n]*:[^\w\n]*\w", body or ""))
 
 
+def test_first_state(files, exempt_words, tf_runs):
+    """(ok, text) for check 6. exempt_words: Brian's words from his exemption comment for the head, or None; tf_runs:
+    the "Test first" runs of the head."""
+    if not test_first.needs_test(files):
+        return True, "no code changed: no test needed"
+    if exempt_words:
+        return True, f"exempt: {exempt_words}"
+    own = [f for f in files if f in test_first.CHECK_FILES]
+    if own:
+        return False, f"the PR changes the check itself ({', '.join(own)}): needs Brian's exemption comment"
+    runs = sorted([r for r in tf_runs if r.get("event") == "pull_request" and r.get("path") == test_first.CHECK_FILES[1]],
+                  key=lambda r: r.get("created_at") or "")
+    if not runs:
+        return False, "no Test first run of the head (a spec red on base and green on the head)"
+    last = runs[-1]
+    if last.get("status", "completed") != "completed":
+        return False, f"Test first still running (run {last.get('id')})"
+    if last.get("conclusion") != "success":
+        return False, f"Test first {last.get('conclusion')}: no test failed on the code before the change (run {last.get('id')})"
+    return True, f"a test failed on base and passes on the head (run {last.get('id')})"
+
+
 # ---- GitHub ----
 
 def gh(path):
@@ -204,10 +239,10 @@ def main(argv=None):
         jobs = gh_all(f"repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100", "jobs") if run and not followed else []
         check(2, "staging", *staging_state(run, jobs, followed))
 
+    comments = gh_all(f"repos/{REPO}/issues/{args.pr}/comments?per_page=100")
     if args.no_review:
         check(3, "review", True, f"no review: {args.no_review}")
     else:
-        comments = gh_all(f"repos/{REPO}/issues/{args.pr}/comments?per_page=100")
         check(3, "review", *review_state(comments, head))
 
     closed = window_closed(dt.datetime.now(dt.timezone.utc))
@@ -216,6 +251,9 @@ def main(argv=None):
 
     check(5, "rollback", has_rollback(pr.get("body")), "Rollback: line found" if has_rollback(pr.get("body"))
           else "no 'Rollback:' line in the PR text")
+
+    exempt_words = test_first.exemption_from_comments(comments, head)
+    check(6, "testfirst", *test_first_state(files, exempt_words, runs_for(head, "Test first")))
 
     ok = all(results)
     print("GATE OPEN" if ok else "GATE CLOSED")
