@@ -41,6 +41,8 @@ class RulesTest(unittest.TestCase):
         self.assertEqual([], tf.needs_test(["docs/a.md", "spec/features/x_spec.rb", "VERSION"]))
         # Markdown is "not code" only at the top level and under docs/: the app serves some (review of #1627)
         self.assertEqual(["app/views/help/notes.md"], tf.needs_test(["app/views/help/notes.md", "CHANGES.md"]))
+        # a README anywhere is documentation (tools/release/README.md, e2e/README.md)
+        self.assertEqual([], tf.needs_test(["tools/release/README.md", "e2e/README.md"]))
 
     def test_which_tests_count(self):
         changed = [("A", "spec/features/api_keys/show_api_key_spec.rb"), ("M", "spec/models/taxon_spec.rb"),

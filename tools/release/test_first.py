@@ -47,7 +47,8 @@ ROOT = Path(os.environ.get("TEST_FIRST_REPO") or Path(__file__).resolve().parent
 
 # Not code: a PR that changes only these needs no test. Markdown counts as not code only at the top level and under
 # docs/ and doc/ (the app reads some Markdown at run time: review of #1627).
-NOT_CODE = ["docs/*", "doc/*", "release-notes/*", "spec/*", "e2e/*", "*.md", "VERSION", ".gitignore", "LICENSE*"]
+NOT_CODE = ["docs/*", "doc/*", "release-notes/*", "spec/*", "e2e/*", "*.md", "*/README.md", "VERSION", ".gitignore",
+            "LICENSE*"]
 TOP_LEVEL_ONLY = {"*.md", "LICENSE*"}
 CHECK_FILES = ["tools/release/test_first.py", ".github/workflows/test-first.yml"]   # what produces the Test first run
 RSPEC = "spec/*_spec.rb"
