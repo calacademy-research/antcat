@@ -77,7 +77,7 @@ jobs:
           fetch-depth: 1
 
       - name: Tests
-        run: python3 -m unittest tools/release/test_gate.py
+        run: python3 -m unittest tools/release/test_gate.py tools/release/test_test_first.py
 
   rubocop:
     name: RuboCop

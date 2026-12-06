@@ -1,6 +1,6 @@
 """Which open pull requests a run of the Release gate workflow gates (.github/workflows/release-gate.yml).
 
-A PR event gates that PR. A finished run (Main, Deploy staging, End-to-end tests (staging), Claude review) gates the PRs GitHub names
+A PR event gates that PR. A finished run (Main, Deploy staging, End-to-end tests (staging), Claude review, Test first) gates the PRs GitHub names
 for it, else the open PR whose head is the run's commit; when neither (a Deploy staging run of a commit no open PR has as its
 head) every open PR. The hourly runs and a manual run gate every open PR. Review of
 #375: re-gating every PR on every event could reach GITHUB_TOKEN's hourly request limit.

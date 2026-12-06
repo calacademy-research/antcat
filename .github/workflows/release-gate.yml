@@ -4,7 +4,7 @@ name: Release gate
 # check: commit status "release-gate" on the head of every open pull request into master, green when GATE OPEN. It
 # becomes a required check on master (a repository setting, Brian's yes) once it has been green on real PRs.
 # Re-evaluated when anything the checks read changes: a push, label or text change on a PR of this repository (not a
-# fork's), a finished Main, Deploy staging, End-to-end tests (staging) or Claude review run, and every hour (check 4
+# fork's), a finished Main, Deploy staging, End-to-end tests (staging), Claude review or Test first run, and every hour (check 4
 # changes with the time of day; a status stays as written until the next run, so Claude still runs the gate by hand at
 # merge time). A PR event or a finished run of a PR's head gates only that PR; a run of no open PR's head (a staging
 # deploy), the hourly runs and a manual run gate every open PR (gate_targets.py).
@@ -14,7 +14,7 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   workflow_run:
-    workflows: ["Main", "Deploy staging", "End-to-end tests (staging)", "Claude review"]
+    workflows: ["Main", "Deploy staging", "End-to-end tests (staging)", "Claude review", "Test first"]
     types: [completed]
   schedule:
     - cron: "17 * * * *"

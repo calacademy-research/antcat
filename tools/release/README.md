@@ -12,6 +12,7 @@ with AntCat's workflows. Road map step 5 (D5), 2026-11-19.
 | 3 | review | The latest Claude review is for the head commit and starts "No blocking issues" (`--no-review "reason"` when there is none). |
 | 4 | window | Not between 02:45 and 03:45 Pacific: antcat-export copies the database at 03:00 for AntWeb. |
 | 5 | rollback | The PR text has a `Rollback:` line. |
+| 6 | testfirst | A PR that changes code brings a test that failed on the code before the change (below), or Brian's account commented `Test-first: exempt <head sha> (Brian <date>: <words>)` for the head. Docs, specs, tests and VERSION alone need nothing. |
 
 `.github/workflows/release-gate.yml` runs the gate for every open pull request and writes the commit status
 `release-gate` (green: GATE OPEN). It runs on PR events, after Main, Deploy staging, the end-to-end tests and the
@@ -22,6 +23,35 @@ becomes a required check, changes to `.github/workflows/` should be limited to t
 ruleset, a repository setting); until then the gate relies on only maintainers pushing branches here. AntWeb's gate
 has the same limit.
 
+## Test first (check 6; Brian Fisher, 2026-12-05)
+
+Joe Russack (CAS) reviewed the pull requests since October: the tests went in with the fixes, so nothing showed that a
+test would have caught its bug (AntCat #1595, #1633 the Show my API key button). The rule, the same as AntWeb's check
+11 (calacademy-research/antweb PR #427): write the test, watch it fail on the current code, then fix.
+
+The **Test first** workflow (`.github/workflows/test-first.yml`, every PR to master; no secrets) runs
+`tools/release/test_first.py` on base (where the PR leaves master) and head: the PR's added or changed specs
+(`spec/**/*_spec.rb`, browser specs tagged `:js` included; each side with its own test database schema, assets and
+Solr), Python tests (`tools/**/test_*.py`) and shell tests (`spec/**/*_test.sh`), on a copy of base with the PR's
+changed files under `spec/`, then on the head. At least one must fail on base and pass on the head. A test that fails
+on both sides is listed as unjudged and is no evidence.
+
+End-to-end tests (`e2e/`) need a site with the old code and are not run here: no PR's code ever runs against
+production. A PR whose only test is an end-to-end test needs Brian's exemption until the gate can find a red run of it
+on staging with master's code (AntWeb's gate does this; not built for AntCat yet).
+
+The only way past is a comment on the PR from Brian's GitHub account (`bpescador`), one line:
+`Test-first: exempt <head sha, 7 or more characters> (Brian 2026-12-05: <why>)`. It counts only for that commit: a
+later push needs a new comment. Claude works through the same account and never writes that line unless Brian gave the
+words in chat. A line in the PR text does not count (anyone who can edit the text could add it).
+
+The gate counts only Test first runs started by the pull request itself (not a run by hand, which takes any base). A
+PR that changes `tools/release/test_first.py` or its workflow produces its own Test first result, so it passes check 6
+only with Brian's exemption, written after reading the change.
+
+Run the check by hand: `python3 tools/release/test_first.py run --base $(git merge-base origin/master HEAD)` (add
+`--rspec` in a full test setup: MySQL, Solr, Ruby, Node, Chrome, as in CI).
+
 ## Merging a pull request
 
 1. CI (`Main`) green and the Claude review read.
@@ -31,4 +61,4 @@ has the same limit.
 4. Merge: production deploys itself (`deploy-production.yml`, road map D4; `docs/data-flows.md` section 6). Until its
    key is set up, deploy by hand (`script/deploy`).
 
-Tests: `python3 -m unittest tools/release/test_gate.py` (also in CI).
+Tests: `python3 -m unittest tools/release/test_gate.py tools/release/test_test_first.py` (also in CI).

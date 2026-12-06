@@ -107,6 +107,44 @@ class OtherChecksTest(unittest.TestCase):
         self.assertFalse(gate.has_rollback("Rollback:  \nnext line"))
 
 
+class TestFirstTest(unittest.TestCase):
+    """Check 6 (Brian Fisher, 2026-12-05): the Test first workflow passed on the head, or Brian exempted the head."""
+    def tf_run(self, conclusion="success", event="pull_request", path=".github/workflows/test-first.yml",
+               created="2026-12-05T10:00:00Z", status="completed"):
+        return {"event": event, "path": path, "conclusion": conclusion, "status": status, "created_at": created, "id": 9}
+
+    def test_no_code_needs_nothing(self):
+        ok, text = gate.test_first_state(["docs/data-flows.md", "spec/models/taxon_spec.rb"], None, [])
+        self.assertTrue(ok)
+        self.assertIn("no code changed", text)
+
+    def test_the_newest_test_first_run_of_the_pr_decides(self):
+        files = ["app/models/taxon.rb", "spec/models/taxon_spec.rb"]
+        self.assertTrue(gate.test_first_state(files, None, [self.tf_run()])[0])
+        self.assertFalse(gate.test_first_state(files, None, [])[0])
+        self.assertFalse(gate.test_first_state(files, None, [self.tf_run("failure")])[0])
+        self.assertFalse(gate.test_first_state(files, None, [self.tf_run(None, status="in_progress")])[0])
+        older_green = self.tf_run(created="2026-12-05T09:00:00Z")
+        self.assertFalse(gate.test_first_state(files, None, [older_green, self.tf_run("failure")])[0])
+        # a run started by hand takes any base: only the PR's own runs of the workflow count
+        self.assertFalse(gate.test_first_state(files, None, [self.tf_run(event="workflow_dispatch")])[0])
+        self.assertFalse(gate.test_first_state(files, None, [self.tf_run(path=".github/workflows/other.yml")])[0])
+
+    def test_brians_exemption(self):
+        ok, text = gate.test_first_state(["app/models/taxon.rb"], "Brian 2026-12-05: copy change only", [])
+        self.assertTrue(ok)
+        self.assertIn("copy change only", text)
+
+    def test_a_pr_that_changes_the_check_itself_needs_brians_exemption(self):
+        """Such a PR produces its own Test first result, so its green run proves nothing (AntWeb #427)."""
+        files = ["tools/release/test_first.py", "tools/release/test_test_first.py"]
+        ok, text = gate.test_first_state(files, None, [self.tf_run()])
+        self.assertFalse(ok)
+        self.assertIn("exempt", text)
+        self.assertTrue(gate.test_first_state(files, "Brian 2026-12-05: the check itself, read by him", [])[0])
+        self.assertFalse(gate.test_first_state([".github/workflows/test-first.yml"], None, [self.tf_run()])[0])
+
+
 class TargetsTest(unittest.TestCase):
     def test_targets(self):
         open_prs = {1630: "aaa", 1631: "bbb"}
