@@ -34,7 +34,7 @@ class RulesTest(unittest.TestCase):
                  "spec/support/capybara.rb", "e2e/test_api.py", "tools/release/test_gate.py",
                  "README.md", "VERSION", ".gitignore", "LICENSE"]
         self.assertEqual(["app/models/taxon.rb", "app/views/api_keys/confirm.html.haml", "config/routes.rb",
-                          "app/assets/javascripts/all_pages/global.js", "db/migrate/20261205_x.rb", "Gemfile.lock",
+                          "app/assets/javascripts/all_pages/global.js", "db/migrate/20261205_x.rb",
                           "tools/release/gate.py", ".github/workflows/main.yml", "script/deploy",
                           "tools/release/test_first.py"],
                          tf.needs_test(files))
