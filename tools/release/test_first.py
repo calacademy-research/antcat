@@ -47,8 +47,10 @@ ROOT = Path(os.environ.get("TEST_FIRST_REPO") or Path(__file__).resolve().parent
 
 # Not code: a PR that changes only these needs no test. Markdown counts as not code only at the top level and under
 # docs/ and doc/ (the app reads some Markdown at run time: review of #1627).
+# Gemfile.lock and yarn.lock alone: a library update (Dependabot), for which no test can fail first; the full suite
+# still runs on it (Brian, 2026-12-06). The Gemfile and package.json are code.
 NOT_CODE = ["docs/*", "doc/*", "release-notes/*", "spec/*", "e2e/*", "*.md", "*/README.md", "VERSION", ".gitignore",
-            "LICENSE*"]
+            "LICENSE*", "Gemfile.lock", "yarn.lock"]
 TOP_LEVEL_ONLY = {"*.md", "LICENSE*"}
 CHECK_FILES = ["tools/release/test_first.py", ".github/workflows/test-first.yml"]   # what produces the Test first run
 RSPEC = "spec/*_spec.rb"

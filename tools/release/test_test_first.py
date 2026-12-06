@@ -41,6 +41,12 @@ class RulesTest(unittest.TestCase):
         self.assertEqual([], tf.needs_test(["docs/a.md", "spec/features/x_spec.rb", "VERSION"]))
         # Markdown is "not code" only at the top level and under docs/: the app serves some (review of #1627)
         self.assertEqual(["app/views/help/notes.md"], tf.needs_test(["app/views/help/notes.md", "CHANGES.md"]))
+        # library updates that change only the lock files (Dependabot) need no test (Brian, 2026-12-06); the Gemfile
+        # and package.json are code
+        self.assertEqual([], tf.needs_test(["Gemfile.lock"]))
+        self.assertEqual([], tf.needs_test(["yarn.lock"]))
+        self.assertEqual(["Gemfile", "package.json"], tf.needs_test(["Gemfile", "Gemfile.lock", "package.json", "yarn.lock"]))
+        self.assertEqual(["vendor/x/Gemfile.lock"], tf.needs_test(["vendor/x/Gemfile.lock"]))   # the top-level ones only
         # a README anywhere is documentation (tools/release/README.md, e2e/README.md)
         self.assertEqual([], tf.needs_test(["tools/release/README.md", "e2e/README.md"]))
 

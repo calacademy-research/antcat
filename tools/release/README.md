@@ -12,7 +12,7 @@ with AntCat's workflows. Road map step 5 (D5), 2026-11-19.
 | 3 | review | The latest Claude review is for the head commit and starts "No blocking issues" (`--no-review "reason"` when there is none). |
 | 4 | window | Not between 02:45 and 03:45 Pacific: antcat-export copies the database at 03:00 for AntWeb. |
 | 5 | rollback | The PR text has a `Rollback:` line. |
-| 6 | testfirst | A PR that changes code brings a test that failed on the code before the change (below), or Brian's account commented `Test-first: exempt <head sha> (Brian <date>: <words>)` for the head. Docs, specs, tests and VERSION alone need nothing. |
+| 6 | testfirst | A PR that changes code brings a test that failed on the code before the change (below), or Brian's account commented `Test-first: exempt <head sha> (Brian <date>: <words>)` for the head. Docs, specs, tests, VERSION and library updates that change only `Gemfile.lock` or `yarn.lock` (Dependabot) need nothing. |
 
 `.github/workflows/release-gate.yml` runs the gate for every open pull request and writes the commit status
 `release-gate` (green: GATE OPEN). It runs on PR events, after Main, Deploy staging, the end-to-end tests and the
@@ -35,6 +35,9 @@ The **Test first** workflow (`.github/workflows/test-first.yml`, every PR to mas
 one Solr, with the head's configset, for both), Python tests (`tools/**/test_*.py`) and shell tests (`spec/**/*_test.sh`), on a copy of base with the PR's
 changed files under `spec/`, then on the head. At least one must fail on base and pass on the head. A test that fails
 on both sides is listed as unjudged and is no evidence.
+
+A library update that changes only `Gemfile.lock` or `yarn.lock` (Dependabot) needs no test: none could fail first,
+and the full suite still runs on it (Brian, 2026-12-06). A change to the `Gemfile` or `package.json` is code.
 
 Only examples that ran count: a spec file that does not load on base, or runs no example there, is unjudged, not
 red (a support file that uses what only the head has would otherwise make every spec "fail first").
