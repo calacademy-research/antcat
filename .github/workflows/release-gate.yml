@@ -27,7 +27,9 @@ on:
 # group, so a newer waiting run replaces an older waiting one (it gates the same PRs, later). A run writes its status
 # only when no run that began gating that PR later has written one.
 concurrency:
-  group: release-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || 'all' }}
+  # a comment by anyone but Brian gets a group of its own: its run is skipped, and in the PR's group it would replace a
+  # waiting gate run (review of #1643)
+  group: ${{ github.event_name == 'issue_comment' && github.event.comment.user.login != 'bpescador' && format('release-gate-ignored-comment-{0}', github.run_id) || format('release-gate-{0}', github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || 'all') }}
   cancel-in-progress: false
 
 permissions:

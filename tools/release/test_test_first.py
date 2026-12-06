@@ -109,6 +109,13 @@ class RulesTest(unittest.TestCase):
         # no JSON (the run did not start): every file red
         self.assertEqual({"spec/a_spec.rb": "red"}, tf.rspec_sides(None, ["spec/a_spec.rb"]))
 
+    def test_a_side_whose_setup_failed_is_unjudged_not_red(self):
+        """Review of #1643: a base whose bundle, yarn, schema or assets failed proves nothing about the new spec."""
+        r = tf.result("rspec", "spec/a_spec.rb", "unjudged", "green", "setup failed: yarn")
+        self.assertEqual("unjudged", r["base"])
+        self.assertEqual("fail", tf.verdict([r], ["app/a.rb"], None)[0])
+        self.assertEqual({"spec/a_spec.rb": "unjudged"}, tf.rspec_sides(tf.SETUP_FAILED, ["spec/a_spec.rb"]))
+
 
 _TMP = tempfile.TemporaryDirectory(prefix="tf-tests-")
 

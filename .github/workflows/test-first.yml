@@ -6,6 +6,8 @@ name: Test first
 # under tools/ and shell tests under spec/ on a copy of base (where the PR leaves master) with the PR's spec files,
 # then on the head. No secrets, and no PR code ever runs against production; end-to-end tests (e2e/) are not run here.
 # The only way past is a PR comment from Brian's account: Test-first: exempt <head sha> (Brian <date>: <words>)
+# The tool runs isolated (python3 -I): a file the PR adds next to it cannot stand in for a module it imports (review of
+# #1643).
 on:
   pull_request:
     branches: [master]
@@ -82,7 +84,7 @@ jobs:
           git fetch -q origin master
           if [ -n "${INPUT_BASE:-}" ]; then base="$INPUT_BASE"; else base=$(git merge-base origin/master "$HEAD_SHA"); fi
           echo "BASE_SHA=$base" >> "$GITHUB_ENV"
-          python3 tools/release/test_first.py plan --base "$base" --head "$HEAD_SHA" --exempt-file /tmp/comments.json --json /tmp/plan.json
+          python3 -I tools/release/test_first.py plan --base "$base" --head "$HEAD_SHA" --exempt-file /tmp/comments.json --json /tmp/plan.json
           python3 - <<'EOF' >> "$GITHUB_ENV"
           import json
           p = json.load(open("/tmp/plan.json"))
@@ -117,7 +119,7 @@ jobs:
           set -uo pipefail
           extra=""
           [ "${TF_RSPEC:-}" = 1 ] && extra="--rspec"
-          python3 tools/release/test_first.py run --base "$BASE_SHA" --head "$HEAD_SHA" --exempt-file /tmp/comments.json \
+          python3 -I tools/release/test_first.py run --base "$BASE_SHA" --head "$HEAD_SHA" --exempt-file /tmp/comments.json \
             --json /tmp/test-first.json $extra | tee /tmp/test-first.txt
           code=${PIPESTATUS[0]}
           { echo '## Test first'; echo; echo '```'; cat /tmp/test-first.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

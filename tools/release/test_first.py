@@ -117,9 +117,15 @@ def tests_of(changed):
     return out
 
 
+SETUP_FAILED = "setup failed"   # rspec_side: the side's bundle, yarn, schema or assets failed
+
+
 def rspec_sides(run_json, files):
-    """{file: "green" | "red"} from one rspec JSON report: red when an example of the file failed or was pending, when
-    the file did not load, or when no example of it ran (a run that did not start gives None: all red)."""
+    """{file: "green" | "red" | "unjudged"} from one rspec JSON report: red when an example of the file failed or was
+    pending, when the file did not load, or when no example of it ran (a run that did not start gives None: all red).
+    SETUP_FAILED: the side could not be set up, so it says nothing about the files (review of #1643)."""
+    if run_json == SETUP_FAILED:
+        return {f: "unjudged" for f in files}
     if not run_json:
         return {f: "red" for f in files}
     by_file = {}
@@ -160,12 +166,15 @@ def run(cmd, cwd, env=None, timeout=TIMEOUT):
 
 
 def result(kind, ident, base, head, base_log="", head_log=""):
-    """base, head: "green" or "red"."""
+    """base, head: "green", "red" or "unjudged" (the side could not be set up)."""
     r = {"kind": kind, "id": ident, "base": base, "head": head}
     if base == "red" and head == "red":
         r["note"] = "unjudged: fails on head too"
         r["head_log"] = head_log[-800:]
-    if base == "red":
+    if "unjudged" in (base, head):
+        r["note"] = "unjudged: the test setup failed on a side, see its log"
+        r["head_log"] = head_log[-800:]
+    if base != "green":
         r["base_log"] = base_log[-800:]
     return r
 
@@ -230,7 +239,7 @@ def rspec_side(tree, files):
     for cmd in RSPEC_SETUP:
         code, log = run(cmd, tree, env)
         if code != 0:
-            return None, f"setup failed: {' '.join(cmd)}\n{log}"
+            return SETUP_FAILED, f"setup failed: {' '.join(cmd)}\n{log}"
     out = Path(tempfile.mkdtemp(prefix="testfirst-rspec-")) / "rspec.json"
     code, log = run(["bundle", "exec", "rspec", *files, "--format", "progress", "--format", "json", "--out", str(out)],
                     tree, env)
