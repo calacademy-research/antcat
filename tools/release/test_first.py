@@ -121,8 +121,8 @@ SETUP_FAILED = "setup failed"   # rspec_side: the side's bundle, yarn, schema or
 
 
 def rspec_sides(run_json, files):
-    """{file: "green" | "red" | "unjudged"} from one rspec JSON report. Red only when examples of the file ran and one
-    failed or was pending; green when all passed. A file that did not load or ran no example, a run that did not start
+    """{file: "green" | "red" | "unjudged"} from one rspec JSON report, pending examples ignored. Red when an example
+    of the file ran and failed; green when all that ran passed. A file that did not load or ran no example, a run that did not start
     (None) and a side that could not be set up (SETUP_FAILED) are unjudged: they say nothing about the change (review
     of #1643: a spec support file using what only the head has would make every spec red on base)."""
     if run_json == SETUP_FAILED or not run_json:
@@ -134,7 +134,7 @@ def rspec_sides(run_json, files):
     not_loaded = {f for f in files for msg in run_json.get("messages") or [] if f"loading ./{f}" in msg or f"loading {f}" in msg}
     out = {}
     for f in files:
-        statuses = by_file.get(f) or []
+        statuses = [st for st in by_file.get(f) or [] if st != "pending"]   # skip/xit/pending: ignored
         if f in not_loaded or not statuses:
             out[f] = "unjudged"
         else:

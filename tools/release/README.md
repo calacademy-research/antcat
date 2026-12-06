@@ -31,13 +31,19 @@ test would have caught its bug (AntCat #1595, #1633 the Show my API key button).
 
 The **Test first** workflow (`.github/workflows/test-first.yml`, every PR to master; no secrets) runs
 `tools/release/test_first.py` on base (where the PR leaves master) and head: the PR's added or changed specs
-(`spec/**/*_spec.rb`, browser specs tagged `:js` included; each side with its own test database schema, assets and
-Solr), Python tests (`tools/**/test_*.py`) and shell tests (`spec/**/*_test.sh`), on a copy of base with the PR's
+(`spec/**/*_spec.rb`, browser specs tagged `:js` included; each side with its own test database schema and assets;
+one Solr, with the head's configset, for both), Python tests (`tools/**/test_*.py`) and shell tests (`spec/**/*_test.sh`), on a copy of base with the PR's
 changed files under `spec/`, then on the head. At least one must fail on base and pass on the head. A test that fails
 on both sides is listed as unjudged and is no evidence.
 
 Only examples that ran count: a spec file that does not load on base, or runs no example there, is unjudged, not
 red (a support file that uses what only the head has would otherwise make every spec "fail first").
+
+Known limits, to improve when they bite (review of #1643): a spec file is judged as a whole, so an existing spec
+file that a PR touches, whose examples error on base only because a changed factory or support file uses what only
+the head has, counts as failing first (judging per example, and counting only expectation failures, would close
+this); and base runs against the head's Solr configset, so for a PR that changes the Solr schema, read the Test
+first result with care. Pending examples (`skip`, `xit`) are ignored.
 
 End-to-end tests (`e2e/`) need a site with the old code and are not run here: no PR's code ever runs against
 production. A PR whose only test is an end-to-end test needs Brian's exemption until the gate can find a red run of it

@@ -112,9 +112,13 @@ class RulesTest(unittest.TestCase):
         files = ["spec/a_spec.rb", "spec/b_spec.rb", "spec/c_spec.rb", "spec/d_spec.rb", "spec/e_spec.rb"]
         # red only when examples ran and one failed or was pending; a file that did not load or ran no example is
         # unjudged (review of #1643: a support file using what only the head has would make every spec red on base)
+        # pending examples are ignored (review of #1643): d_spec ran only a pending one, so it ran nothing judgeable
         self.assertEqual({"spec/a_spec.rb": "green", "spec/b_spec.rb": "red", "spec/c_spec.rb": "unjudged",
-                          "spec/d_spec.rb": "red", "spec/e_spec.rb": "unjudged"},
+                          "spec/d_spec.rb": "unjudged", "spec/e_spec.rb": "unjudged"},
                          tf.rspec_sides(run, files))
+        mixed = {"examples": [{"file_path": "./spec/a_spec.rb", "status": "pending"},
+                              {"file_path": "./spec/a_spec.rb", "status": "passed"}]}
+        self.assertEqual({"spec/a_spec.rb": "green"}, tf.rspec_sides(mixed, ["spec/a_spec.rb"]))
         # no JSON (the run did not start): unjudged
         self.assertEqual({"spec/a_spec.rb": "unjudged"}, tf.rspec_sides(None, ["spec/a_spec.rb"]))
 
