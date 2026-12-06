@@ -88,8 +88,11 @@ def exemption(text, head):
 
 def exemption_from_comments(comments, head):
     """Brian's words from the newest PR comment of BRIAN_LOGIN with an exemption line for the head, or None. Not the
-    PR text: anyone who can edit it could add the line (review of AntWeb #427)."""
+    PR text: anyone who can edit it could add the line (review of AntWeb #427). Not an edited comment either: others
+    with write access can edit a comment (review of #1643); a new comment is the way to change an exemption."""
     for c in reversed(comments or []):
+        if c.get("updated_at") and c.get("updated_at") != c.get("created_at"):
+            continue
         if (c.get("user") or {}).get("login") == BRIAN_LOGIN:
             words = exemption(c.get("body"), head)
             if words:
@@ -167,10 +170,14 @@ def result(kind, ident, base, head, base_log="", head_log=""):
     return r
 
 
-def base_tree(base, head, files):
-    """A detached worktree at base with head's copies of the given files (the new tests and their helpers)."""
+def base_tree(base, head, files, deleted=()):
+    """A detached worktree at base with head's copies of the given files (the new tests and their helpers), and
+    without the spec files the PR deletes (a deleted helper left behind could make a test red on base for the wrong
+    reason: review of #1643)."""
     d = Path(tempfile.mkdtemp(prefix="testfirst-base-"))
     git("worktree", "add", "--detach", "-q", str(d), base)
+    for path in deleted:
+        (d / path).unlink(missing_ok=True)
     for path in files:
         dst = d / path
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -279,7 +286,8 @@ def main(argv=None):
     results = []
     if args.action == "run" and code and not exempt:
         support = [p for s, p in changed if s[:1] in "AM" and (p.startswith("spec/") or is_python_test(p))]
-        tree = base_tree(base, head, support)
+        deleted = [p for s, p in changed if s[:1] == "D" and p.startswith("spec/")]
+        tree = base_tree(base, head, support, deleted)
         try:
             results += simple_results("python", tests["python"], tree, ROOT)
             results += simple_results("shell", tests["shell"], tree, ROOT)

@@ -43,11 +43,15 @@ on staging with master's code (AntWeb's gate does this; not built for AntCat yet
 The only way past is a comment on the PR from Brian's GitHub account (`bpescador`), one line:
 `Test-first: exempt <head sha, 7 or more characters> (Brian 2026-12-05: <why>)`. It counts only for that commit: a
 later push needs a new comment. Claude works through the same account and never writes that line unless Brian gave the
-words in chat. A line in the PR text does not count (anyone who can edit the text could add it).
+words in chat. A line in the PR text does not count (anyone who can edit the text could add it), nor does an edited
+comment (others with write access can edit a comment): to change an exemption, Brian writes a new comment.
 
 The gate counts only Test first runs started by the pull request itself (not a run by hand, which takes any base). A
 PR that changes `tools/release/test_first.py` or its workflow produces its own Test first result, so it passes check 6
 only with Brian's exemption, written after reading the change.
+
+Test first runs when a PR is opened, reopened or pushed to. A PR that was already open when the check was added has
+no run of its head: push to it (or close and reopen it) to start one. A run started by hand does not count.
 
 Run the check by hand: `python3 tools/release/test_first.py run --base $(git merge-base origin/master HEAD)` (add
 `--rspec` in a full test setup: MySQL, Solr, Ruby, Node, Chrome, as in CI).

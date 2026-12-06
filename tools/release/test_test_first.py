@@ -75,6 +75,15 @@ class RulesTest(unittest.TestCase):
         self.assertTrue(tf.exemption_from_comments([{"user": {"login": "bpescador"}, "body": line}], HEAD))
         self.assertIsNone(tf.exemption_from_comments([], HEAD))
 
+    def test_an_edited_comment_does_not_exempt(self):
+        """Review of #1643: others with write access can edit a comment; only one never edited counts."""
+        line = "Test-first: exempt 9791f9f (Brian 2026-12-05: emergency fix, test follows tomorrow)"
+        edited = {"user": {"login": "bpescador"}, "body": line,
+                  "created_at": "2026-12-05T10:00:00Z", "updated_at": "2026-12-05T11:00:00Z"}
+        self.assertIsNone(tf.exemption_from_comments([edited], HEAD))
+        unedited = dict(edited, updated_at="2026-12-05T10:00:00Z")
+        self.assertTrue(tf.exemption_from_comments([unedited], HEAD))
+
     def test_verdicts(self):
         red_green = {"kind": "rspec", "id": "a", "base": "red", "head": "green"}
         green_green = {"kind": "rspec", "id": "b", "base": "green", "head": "green"}
@@ -174,6 +183,25 @@ class EndToEndTest(unittest.TestCase):
         code, out = check(repo, [{"user": {"login": "bpescador"}, "body": line}])
         self.assertEqual(0, code, out)
         self.assertIn("EXEMPT", out)
+
+    def test_a_spec_file_the_pr_deletes_is_gone_from_the_base_copy(self):
+        """Review of #1643: a spec helper the PR deletes, left in the base copy, could make a new test red on base
+        for the wrong reason (and count as proof). Files under spec/ that the PR deletes are removed from the copy."""
+        repo, g = make_repo()
+        (repo / "spec/support").mkdir(parents=True)
+        (repo / "spec/support/old_helper.sh").write_text("exit 1\n")
+        g("add", ".")
+        g("commit", "-qm", "an old spec helper")
+        g("checkout", "-qb", "fix")
+        g("rm", "-q", "spec/support/old_helper.sh")
+        (repo / "tools/add.py").write_text("def add(a, b):\n    return a + b\n")
+        (repo / "spec").mkdir(exist_ok=True)   # git rm removed the emptied directories
+        (repo / "spec/helpers_test.sh").write_text("test ! -e spec/support/old_helper.sh\n")
+        g("add", ".")
+        g("commit", "-qm", "remove the old helper")
+        code, out = check(repo)
+        self.assertEqual(1, code, out)
+        self.assertIn("spec/helpers_test.sh: base green, head green", out)
 
     def test_docs_only_needs_nothing(self):
         repo, g = make_repo()
