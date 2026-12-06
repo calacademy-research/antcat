@@ -36,6 +36,9 @@ Solr), Python tests (`tools/**/test_*.py`) and shell tests (`spec/**/*_test.sh`)
 changed files under `spec/`, then on the head. At least one must fail on base and pass on the head. A test that fails
 on both sides is listed as unjudged and is no evidence.
 
+Only examples that ran count: a spec file that does not load on base, or runs no example there, is unjudged, not
+red (a support file that uses what only the head has would otherwise make every spec "fail first").
+
 End-to-end tests (`e2e/`) need a site with the old code and are not run here: no PR's code ever runs against
 production. A PR whose only test is an end-to-end test needs Brian's exemption until the gate can find a red run of it
 on staging with master's code (AntWeb's gate does this; not built for AntCat yet).
@@ -46,7 +49,12 @@ later push needs a new comment. Claude works through the same account and never 
 words in chat. A line in the PR text does not count (anyone who can edit the text could add it), nor does an edited
 comment (others with write access can edit a comment): to change an exemption, Brian writes a new comment. His
 comment re-runs the gate at once; the Test first run itself stays red, which does not matter: check 6 reads the
-exemption.
+exemption, from master's code. If the gate does not pick up a comment (GitHub can mark a comment updated for other
+reasons than an edit), post it again.
+
+What this protects against, and what not: the Test first job runs the PR's own code (Gemfile, yarn, the specs), so a
+PR written to cheat could forge its result. Like the rest of the gate, check 6 holds for pull requests from people who
+may push branches here (the maintainers); it is a check on the work, not a security boundary.
 
 The gate counts only Test first runs started by the pull request itself (not a run by hand, which takes any base). A
 PR that changes `tools/release/test_first.py` or its workflow produces its own Test first result, so it passes check 6

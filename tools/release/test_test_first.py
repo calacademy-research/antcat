@@ -68,6 +68,13 @@ class RulesTest(unittest.TestCase):
                     "Test-first: exempt", None]:
             self.assertIsNone(tf.exemption(bad, HEAD), bad)
 
+    def test_the_workflow_reads_no_comments(self):
+        """Review of #1643: the PR's own code runs in the Test first job before the tool (Gemfile, yarn), so the job
+        must not decide exemptions; the gate reads Brian's comment itself."""
+        workflow = (ROOT / ".github/workflows/test-first.yml").read_text()
+        self.assertNotIn("comments", workflow)
+        self.assertNotIn("GH_TOKEN", workflow)
+
     def test_only_a_comment_from_brians_account_exempts(self):
         """Review of AntWeb #427: a line in the PR text could be added by anyone who can edit it."""
         line = "Test-first: exempt 9791f9f (Brian 2026-12-05: emergency fix, test follows tomorrow)"
@@ -96,18 +103,20 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(("pass", "a"), tf.verdict([green_green, red_green], ["app/a.rb"], None))
 
     def test_rspec_result_by_file(self):
-        """One rspec run per side; a file is red when an example in it failed or it did not load."""
+        """One rspec run per side; a file is red when an example in it ran and failed."""
         run = {"examples": [{"file_path": "./spec/a_spec.rb", "status": "passed"},
                             {"file_path": "./spec/b_spec.rb", "status": "failed"},
                             {"file_path": "./spec/b_spec.rb", "status": "passed"},
                             {"file_path": "./spec/d_spec.rb", "status": "pending"}],
                "messages": ["An error occurred while loading ./spec/c_spec.rb."]}
         files = ["spec/a_spec.rb", "spec/b_spec.rb", "spec/c_spec.rb", "spec/d_spec.rb", "spec/e_spec.rb"]
-        self.assertEqual({"spec/a_spec.rb": "green", "spec/b_spec.rb": "red", "spec/c_spec.rb": "red",
-                          "spec/d_spec.rb": "red", "spec/e_spec.rb": "red"},
+        # red only when examples ran and one failed or was pending; a file that did not load or ran no example is
+        # unjudged (review of #1643: a support file using what only the head has would make every spec red on base)
+        self.assertEqual({"spec/a_spec.rb": "green", "spec/b_spec.rb": "red", "spec/c_spec.rb": "unjudged",
+                          "spec/d_spec.rb": "red", "spec/e_spec.rb": "unjudged"},
                          tf.rspec_sides(run, files))
-        # no JSON (the run did not start): every file red
-        self.assertEqual({"spec/a_spec.rb": "red"}, tf.rspec_sides(None, ["spec/a_spec.rb"]))
+        # no JSON (the run did not start): unjudged
+        self.assertEqual({"spec/a_spec.rb": "unjudged"}, tf.rspec_sides(None, ["spec/a_spec.rb"]))
 
     def test_a_side_whose_setup_failed_is_unjudged_not_red(self):
         """Review of #1643: a base whose bundle, yarn, schema or assets failed proves nothing about the new spec."""

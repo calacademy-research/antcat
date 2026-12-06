@@ -27,9 +27,9 @@ on:
 # group, so a newer waiting run replaces an older waiting one (it gates the same PRs, later). A run writes its status
 # only when no run that began gating that PR later has written one.
 concurrency:
-  # a comment by anyone but Brian gets a group of its own: its run is skipped, and in the PR's group it would replace a
-  # waiting gate run (review of #1643)
-  group: ${{ github.event_name == 'issue_comment' && github.event.comment.user.login != 'bpescador' && format('release-gate-ignored-comment-{0}', github.run_id) || format('release-gate-{0}', github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || 'all') }}
+  # a comment that is not Brian's "Test-first:" line gets a group of its own: its run is skipped, and in the PR's group it
+  # would replace a waiting gate run (review of #1643)
+  group: ${{ github.event_name == 'issue_comment' && (github.event.comment.user.login != 'bpescador' || !contains(github.event.comment.body, 'Test-first:')) && format('release-gate-ignored-comment-{0}', github.run_id) || format('release-gate-{0}', github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || 'all') }}
   cancel-in-progress: false
 
 permissions:
@@ -42,7 +42,8 @@ jobs:
   gate:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
-      && (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.comment.user.login == 'bpescador'))
+      && (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.comment.user.login == 'bpescador'
+          && contains(github.event.comment.body, 'Test-first:')))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

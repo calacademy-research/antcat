@@ -121,13 +121,12 @@ SETUP_FAILED = "setup failed"   # rspec_side: the side's bundle, yarn, schema or
 
 
 def rspec_sides(run_json, files):
-    """{file: "green" | "red" | "unjudged"} from one rspec JSON report: red when an example of the file failed or was
-    pending, when the file did not load, or when no example of it ran (a run that did not start gives None: all red).
-    SETUP_FAILED: the side could not be set up, so it says nothing about the files (review of #1643)."""
-    if run_json == SETUP_FAILED:
+    """{file: "green" | "red" | "unjudged"} from one rspec JSON report. Red only when examples of the file ran and one
+    failed or was pending; green when all passed. A file that did not load or ran no example, a run that did not start
+    (None) and a side that could not be set up (SETUP_FAILED) are unjudged: they say nothing about the change (review
+    of #1643: a spec support file using what only the head has would make every spec red on base)."""
+    if run_json == SETUP_FAILED or not run_json:
         return {f: "unjudged" for f in files}
-    if not run_json:
-        return {f: "red" for f in files}
     by_file = {}
     for ex in run_json.get("examples") or []:
         path = (ex.get("file_path") or "").removeprefix("./")
@@ -136,7 +135,10 @@ def rspec_sides(run_json, files):
     out = {}
     for f in files:
         statuses = by_file.get(f) or []
-        out[f] = "green" if statuses and f not in not_loaded and all(s == "passed" for s in statuses) else "red"
+        if f in not_loaded or not statuses:
+            out[f] = "unjudged"
+        else:
+            out[f] = "green" if all(st == "passed" for st in statuses) else "red"
     return out
 
 
@@ -166,13 +168,13 @@ def run(cmd, cwd, env=None, timeout=TIMEOUT):
 
 
 def result(kind, ident, base, head, base_log="", head_log=""):
-    """base, head: "green", "red" or "unjudged" (the side could not be set up)."""
+    """base, head: "green", "red" or "unjudged" (did not load, ran nothing, or the side could not be set up)."""
     r = {"kind": kind, "id": ident, "base": base, "head": head}
     if base == "red" and head == "red":
         r["note"] = "unjudged: fails on head too"
         r["head_log"] = head_log[-800:]
     if "unjudged" in (base, head):
-        r["note"] = "unjudged: the test setup failed on a side, see its log"
+        r["note"] = "unjudged: did not load, ran no example or the setup failed on a side, see its log"
         r["head_log"] = head_log[-800:]
     if base != "green":
         r["base_log"] = base_log[-800:]
@@ -279,7 +281,8 @@ def main(argv=None):
     ap.add_argument("action", choices=["plan", "run"])
     ap.add_argument("--base", required=True, help="where the PR leaves master (git merge-base origin/master HEAD)")
     ap.add_argument("--head", default="HEAD")
-    ap.add_argument("--exempt-file", help="the PR's comments, as JSON (gh api .../issues/N/comments)")
+    ap.add_argument("--exempt-file", help="the PR's comments, as JSON (gh api .../issues/N/comments); for runs by "
+                    "hand only: the Test first workflow passes none, the gate reads Brian's comment itself")
     ap.add_argument("--json", type=Path)
     ap.add_argument("--rspec", action="store_true", help="run changed specs (needs the CI test setup: MySQL, Solr, "
                                                           "Ruby, Node, Chrome)")
