@@ -70,6 +70,8 @@ class StagingTest(unittest.TestCase):
         self.assertFalse(gate.no_site_code([]))
         # production's deploy: nothing of it runs on staging (road map D4)
         self.assertTrue(gate.no_site_code([".github/workflows/deploy-production.yml", "script/ci-deploy-production", "spec/script/deploy_test.sh"]))
+        # the Test first workflow runs only in CI (check 6)
+        self.assertTrue(gate.no_site_code([".github/workflows/test-first.yml", "tools/release/test_first.py"]))
         self.assertFalse(gate.no_site_code(["script/ci-deploy-staging"]))   # runs on staging: proved there
         self.assertFalse(gate.no_site_code(["script/deploy"]))
 
@@ -155,6 +157,9 @@ class TargetsTest(unittest.TestCase):
         self.assertEqual([1630], t("workflow_run", "", [], "aaa", open_prs))
         self.assertEqual([1630, 1631], t("workflow_run", "", [], "zzz", open_prs))   # a staging deploy of no PR head
         self.assertEqual([1630, 1631], t("schedule", "", [], "", open_prs))
+        # Brian's exemption comment re-gates that PR (review of #1643)
+        self.assertEqual([1631], t("issue_comment", "1631", [], "", open_prs))
+        self.assertEqual([], t("issue_comment", "999", [], "", open_prs))
 
 
 if __name__ == "__main__":

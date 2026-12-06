@@ -9,7 +9,7 @@ require 'rails_helper'
 feature "Show my API key button", :js, :protect_from_forgery do
   feature "Visitor", as: :visitor do
     before do
-      Settings.api_keys.enabled = true
+      Settings.api_keys.enabled = true # reset after every example (`Config.reload!` in spec/support/rspec.rb)
       install_js_error_collector
     end
 

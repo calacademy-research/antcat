@@ -13,6 +13,8 @@ name: Release gate
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+  issue_comment:   # Brian's "Test-first: exempt" comment (check 6) re-gates the PR at once (review of #1643)
+    types: [created]
   workflow_run:
     workflows: ["Main", "Deploy staging", "End-to-end tests (staging)", "Claude review", "Test first"]
     types: [completed]
@@ -25,7 +27,7 @@ on:
 # group, so a newer waiting run replaces an older waiting one (it gates the same PRs, later). A run writes its status
 # only when no run that began gating that PR later has written one.
 concurrency:
-  group: release-gate-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || 'all' }}
+  group: release-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || 'all' }}
   cancel-in-progress: false
 
 permissions:
@@ -36,7 +38,9 @@ permissions:
 
 jobs:
   gate:
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
+      && (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.comment.user.login == 'bpescador'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -51,7 +55,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
-          EVENT_PR: ${{ github.event.pull_request.number }}
+          EVENT_PR: ${{ github.event.pull_request.number || github.event.issue.number }}
           RUN_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |

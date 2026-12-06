@@ -44,7 +44,9 @@ The only way past is a comment on the PR from Brian's GitHub account (`bpescador
 `Test-first: exempt <head sha, 7 or more characters> (Brian 2026-12-05: <why>)`. It counts only for that commit: a
 later push needs a new comment. Claude works through the same account and never writes that line unless Brian gave the
 words in chat. A line in the PR text does not count (anyone who can edit the text could add it), nor does an edited
-comment (others with write access can edit a comment): to change an exemption, Brian writes a new comment.
+comment (others with write access can edit a comment): to change an exemption, Brian writes a new comment. His
+comment re-runs the gate at once; the Test first run itself stays red, which does not matter: check 6 reads the
+exemption.
 
 The gate counts only Test first runs started by the pull request itself (not a run by hand, which takes any base). A
 PR that changes `tools/release/test_first.py` or its workflow produces its own Test first result, so it passes check 6

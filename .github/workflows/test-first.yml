@@ -65,17 +65,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Base, Brian's comments and what to run
+      # The token is used only in this step, which runs no code from the repository (review of #1643)
+      - name: Brian's comments (for an exemption line)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo '[]' > /tmp/comments.json
+          if [ -n "${PR:-}" ]; then gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '.[]' | jq -s . > /tmp/comments.json; fi
+
+      - name: Base and what to run
         env:
           INPUT_BASE: ${{ github.event.inputs.base }}
-          GH_TOKEN: ${{ github.token }}   # only here: the PR's tests run in later steps, without it
         run: |
           set -euo pipefail
           git fetch -q origin master
           if [ -n "${INPUT_BASE:-}" ]; then base="$INPUT_BASE"; else base=$(git merge-base origin/master "$HEAD_SHA"); fi
           echo "BASE_SHA=$base" >> "$GITHUB_ENV"
-          echo '[]' > /tmp/comments.json
-          if [ -n "${PR:-}" ]; then gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '.[]' | jq -s . > /tmp/comments.json; fi
           python3 tools/release/test_first.py plan --base "$base" --head "$HEAD_SHA" --exempt-file /tmp/comments.json --json /tmp/plan.json
           python3 - <<'EOF' >> "$GITHUB_ENV"
           import json
