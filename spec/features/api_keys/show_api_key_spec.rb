@@ -21,8 +21,8 @@ feature "Show my API key button", :js, :protect_from_forgery do
       visit confirm_api_key_path(token: token)
       click_button "Show my API key"
 
-      expect(page).to have_content "Your API key:"
-      expect(page).to have_no_content "The change you wanted was rejected"
+      expect(page).to have_text "Your API key:"
+      expect(page).to have_no_text "The change you wanted was rejected"
       expect(page).to have_css "code#api-key", text: /\A#{Regexp.escape(ApiKey::KEY_PREFIX)}/o
       expect(api_key.reload.status).to eq ApiKey::ACTIVE
       expect_no_js_errors
