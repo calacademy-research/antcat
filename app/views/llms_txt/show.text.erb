@@ -9,6 +9,7 @@ This file is for programs and AI agents that want AntCat's data. Please read it 
 - Use the API, not the web pages. Do not crawl or scrape the website for data; robots.txt applies.
 - API: https://www.antcat.org/v1 (for example https://www.antcat.org/v1/taxa/429011)
 - Documentation: https://www.antcat.org/api_docs
+- HTTP 403 means your address has been blocked by the site's protection, not by the API limits: stop the script and do not retry (every retry extends the block), and write to <%= ApiAccess::CONTACT %> with your IP address and what you were running.
 <% if ApiAccess.enabled? -%>
 - Wait for each answer before sending the next request. When you reach a limit the API answers HTTP 429 with a Retry-After header (seconds to wait); please slow down instead of retrying at once.
 
