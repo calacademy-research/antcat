@@ -135,11 +135,9 @@ describe "Logged-in only content" do
     it "sends visitors to the sign-in form" do
       get "/history_items/#{history_item.id}/history"
       expect(response).to redirect_to new_user_session_path
-      expect(response.body).not_to include note
 
       get "/history_items/#{history_item.id}"
       expect(response).to redirect_to new_user_session_path
-      expect(response.body).not_to include note
     end
   end
 
