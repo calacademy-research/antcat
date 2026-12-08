@@ -8,7 +8,8 @@
         %li=mail_to Settings.contact_us_email_address, 'Contact us ', subject: 'AntCat'
 
       %ul.no-bullet
-        %li=link_to 'Activity feed', activities_path
+        -if user_signed_in?
+          %li=link_to 'Activity feed', activities_path
         %li.whitespace-nowrap
           =link_to page_path('contribute') do
             Contribute
