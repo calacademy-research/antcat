@@ -226,8 +226,8 @@ PATCH	/panel/api_keys/:id	editors_panels/api_keys#update	panel_api_key	superadmi
 PUT	/panel/api_keys/:id	editors_panels/api_keys#update		superadmin	change: admin page of API keys (list, change limits, revoke, CSV)	keep	spec/requests/api_key_registration_spec.rb
 GET	/notifications	notifications#index	notifications	user	list: notifications for the signed-in user	keep	spec/controllers/notifications_controller_spec.rb
 GET	/activities/unconfirmed	activities/unconfirmeds#show	unconfirmed_activities	user	show one: edits by unconfirmed users, for review	keep	spec/controllers/activities/unconfirmeds_controller_spec.rb
-GET	/activities	activities#index	activities	public	list: the activity feed: who changed what in the catalog	keep	spec/controllers/activities_controller_spec.rb
-GET	/activities/:id	activities#show	activity	public	show one: the activity feed: who changed what in the catalog	keep	spec/controllers/activities_controller_spec.rb
+GET	/activities	activities#index	activities	user	list: the activity feed: who changed what in the catalog	keep	spec/controllers/activities_controller_spec.rb
+GET	/activities/:id	activities#show	activity	user	show one: the activity feed: who changed what in the catalog	keep	spec/controllers/activities_controller_spec.rb
 DELETE	/activities/:id	activities#destroy		superadmin	delete: the activity feed: who changed what in the catalog	keep	spec/controllers/activities_controller_spec.rb
 POST	/site_notices/mark_all_as_read	site_notices#mark_all_as_read	mark_all_as_read_site_notices	user	mark all as read: notices shown to editors on the site	keep	spec/controllers/site_notices_controller_spec.rb
 GET	/site_notices	site_notices#index	site_notices	public	list: notices shown to editors on the site	keep	spec/controllers/site_notices_controller_spec.rb
@@ -238,10 +238,10 @@ GET	/site_notices/:id	site_notices#show	site_notice	user	show one: notices shown
 PATCH	/site_notices/:id	site_notices#update		editor	change: notices shown to editors on the site	keep	spec/controllers/site_notices_controller_spec.rb
 PUT	/site_notices/:id	site_notices#update		editor	change: notices shown to editors on the site	keep	spec/controllers/site_notices_controller_spec.rb
 DELETE	/site_notices/:id	site_notices#destroy		superadmin	delete: notices shown to editors on the site	keep	spec/controllers/site_notices_controller_spec.rb
-GET	/history_items/:history_item_id/history	history_items/histories#show	history_item_history	public	the edit history of a history item	keep	spec/controllers/history_items/histories_controller_spec.rb
+GET	/history_items/:history_item_id/history	history_items/histories#show	history_item_history	user	the edit history of a history item	keep	spec/controllers/history_items/histories_controller_spec.rb
 GET	/history_items	history_items#index	history_items	public	list: taxonomic history items of protonyms	keep	spec/controllers/history_items_controller_spec.rb
 GET	/history_items/:id/edit	history_items#edit	edit_history_item	helper	form to change: taxonomic history items of protonyms	keep	spec/controllers/history_items_controller_spec.rb
-GET	/history_items/:id	history_items#show	history_item	public	show one: taxonomic history items of protonyms	keep	spec/controllers/history_items_controller_spec.rb
+GET	/history_items/:id	history_items#show	history_item	user	show one: taxonomic history items of protonyms	keep	spec/controllers/history_items_controller_spec.rb
 PATCH	/history_items/:id	history_items#update		helper	change: taxonomic history items of protonyms	keep	spec/controllers/history_items_controller_spec.rb
 PUT	/history_items/:id	history_items#update		helper	change: taxonomic history items of protonyms	keep	spec/controllers/history_items_controller_spec.rb
 DELETE	/history_items/:id	history_items#destroy		editor	delete: taxonomic history items of protonyms	keep	spec/controllers/history_items_controller_spec.rb

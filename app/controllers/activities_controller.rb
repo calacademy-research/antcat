@@ -2,8 +2,11 @@
 
 # The activity feed: who changed what in the catalog.
 #
-# Routes: GET /activities (anyone); GET /activities/:id (anyone); DELETE /activities/:id (superadmins). Purpose,
-# rights and tests of each: docs/catalog/routes.tsv.
+# Routes: GET /activities (signed in); GET /activities/:id (signed in); DELETE /activities/:id (superadmins).
+# Purpose, rights and tests of each: docs/catalog/routes.tsv.
+#
+# The feed is for signed-in users since 2026-12-08: on 7 Dec 2026 a scraper on 22,000 addresses requested it with
+# filters (3,600 times in two hours, with 27,000 single history-item pages) and the site stopped answering in time.
 class ActivitiesController < ApplicationController
   FILTERABLE_TRACKABLE_TYPES_BY_GROUP = {
     'Catalog (common)' => %w[
@@ -32,6 +35,7 @@ class ActivitiesController < ApplicationController
     ]
   }
 
+  before_action :authenticate_user!, only: [:index, :show]
   before_action :ensure_user_is_developer, only: :destroy
 
   def index

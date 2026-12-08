@@ -131,13 +131,14 @@ describe "Logged-in only content" do
 
     before { history_item.update!(taxt: "Second #{hidden_note}") }
 
-    it "leaves hidden notes out for visitors" do
+    # Since 2026-12-08 these two pages are for signed-in users, so a visitor gets no content at all.
+    it "sends visitors to the sign-in form" do
       get "/history_items/#{history_item.id}/history"
-      expect(response).to have_http_status :ok
+      expect(response).to redirect_to new_user_session_path
       expect(response.body).not_to include note
 
       get "/history_items/#{history_item.id}"
-      expect(response).to have_http_status :ok
+      expect(response).to redirect_to new_user_session_path
       expect(response.body).not_to include note
     end
   end
