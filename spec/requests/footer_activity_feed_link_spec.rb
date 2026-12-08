@@ -6,7 +6,7 @@ require 'rails_helper'
 # only to them: a visitor's click would end on the sign-in form.
 describe "Footer link to the activity feed" do
   it "is not shown to visitors" do
-    get root_path
+    get page_path('about')
 
     expect(response).to have_http_status :ok
     expect(response.body).not_to include %(href="#{activities_path}")
@@ -14,7 +14,7 @@ describe "Footer link to the activity feed" do
 
   it "is shown to signed-in users" do
     sign_in create(:user)
-    get root_path
+    get page_path('about')
 
     expect(response.body).to include %(href="#{activities_path}")
   end
