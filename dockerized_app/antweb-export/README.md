@@ -61,6 +61,11 @@ systemctl daemon-reload
 systemctl enable --now antcat-export-http.service      # after an update: systemctl restart antcat-export-http
 ```
 
+## Tests
+
+`spec/dockerized_app/antweb_export_test.sh` (fake docker and temporary directories, no server). The
+`ANTWEB_EXPORT_*` variables in the script exist only for it; cron sets none.
+
 ## Check
 
 ```

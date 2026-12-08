@@ -32,12 +32,15 @@
 #         /var/lib/antcat-antweb-export/last-run (key=value: result, start, seconds, lines, bytes,
 #         limit_mb, peak_mb, memavail_start_mb, memavail_min_mb) for monitoring.
 # Exit:   0 = file written with at least MIN_LINES lines; 1 = anything else.
+# Test hooks: the paths below can be moved with ANTWEB_EXPORT_* environment variables, used only by
+# spec/dockerized_app/antweb_export_test.sh (fake docker, temporary directories). Cron sets none.
 set -uo pipefail
 
 TAG=antcat-antweb-export
-HOLD=/root/antcat-prod-hold
-HOLD_WAIT_MIN=15
-CHECKOUT=/var/www/antcat-2
+HOLD=${ANTWEB_EXPORT_HOLD:-/root/antcat-prod-hold}
+HOLD_WAIT_MIN=${ANTWEB_EXPORT_HOLD_WAIT_MIN:-15}
+HOLD_POLL_S=${ANTWEB_EXPORT_HOLD_POLL_S:-60}
+CHECKOUT=${ANTWEB_EXPORT_CHECKOUT:-/var/www/antcat-2}
 OUTDIR=$CHECKOUT/data/output
 NAME=${1:-antcat.antweb.txt}
 OUT_ON_HOST=$OUTDIR/$NAME
@@ -48,11 +51,15 @@ RESERVE_MB=1024      # always left available on the host for the web app
 LIMIT_MIN_MB=512     # measured peak 468 MB on 2026-12-08 (see README) plus margin
 LIMIT_MAX_MB=768
 MIN_LINES=29001      # AntWeb refuses files of 29,000 lines or fewer
-STATE_DIR=/var/lib/antcat-antweb-export
-LOCK=/run/antcat-antweb-export.lock
+STATE_DIR=${ANTWEB_EXPORT_STATE_DIR:-/var/lib/antcat-antweb-export}
+RUN_DIR=${ANTWEB_EXPORT_RUN_DIR:-/run}
+LOCK=$RUN_DIR/antcat-antweb-export.lock
+MEMINFO=${ANTWEB_EXPORT_MEMINFO:-/proc/meminfo}
+CGROUP_DIR=${ANTWEB_EXPORT_CGROUP_DIR:-/sys/fs/cgroup/system.slice}
+POLL_S=${ANTWEB_EXPORT_POLL_S:-5}
 
 log() { logger -t "$TAG" -p "user.$1" -- "$2"; echo "$(date '+%F %T') $2"; }
-memavail_mb() { awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo; }
+memavail_mb() { awk '/^MemAvailable:/ {print int($2/1024)}' "$MEMINFO"; }
 
 mkdir -p "$STATE_DIR"
 start=$(date +%s)
@@ -75,7 +82,7 @@ waited=0
 while [ -s "$HOLD" ]; do
     [ "$waited" -ge "$HOLD_WAIT_MIN" ] && skip "hold file $HOLD not empty after ${HOLD_WAIT_MIN} min: $(head -c 200 "$HOLD" | tr '\n' ' ')"
     [ "$waited" = 0 ] && log info "hold file $HOLD not empty, waiting up to ${HOLD_WAIT_MIN} min"
-    sleep 60; waited=$((waited + 1))
+    sleep "$HOLD_POLL_S"; waited=$((waited + 1))
 done
 
 # Memory: size the hard limit from what is available now.
@@ -84,7 +91,7 @@ limit=$(( ma_start - RESERVE_MB )); [ "$limit" -gt "$LIMIT_MAX_MB" ] && limit=$L
 [ "$limit" -ge "$LIMIT_MIN_MB" ] || skip "MemAvailable ${ma_start} MB leaves ${limit} MB after the ${RESERVE_MB} MB reserve; the export needs ${LIMIT_MIN_MB} MB"
 
 img=$(docker inspect -f '{{.Image}}' "$APP") || fail "cannot read the image of $APP"
-envfile=$(mktemp /run/antcat-antweb-export-env.XXXXXX) || fail "mktemp failed"
+envfile=$(mktemp "$RUN_DIR/antcat-antweb-export-env.XXXXXX") || fail "mktemp failed"
 trap 'rm -f "$envfile"; docker rm -f "$RUN" >/dev/null 2>&1' EXIT
 chmod 600 "$envfile"
 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$APP" \
@@ -107,11 +114,11 @@ cid=$(docker run -d --name "$RUN" --network "$NETWORK" \
     || fail "docker run failed"
 rm -f "$envfile"
 
-cg=/sys/fs/cgroup/system.slice/docker-$cid.scope
+cg=$CGROUP_DIR/docker-$cid.scope
 while [ "$(docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null)" = true ]; do
     p=$(cat "$cg/memory.peak" 2>/dev/null) && peak=$(( p / 1048576 ))
     m=$(memavail_mb); [ "$m" -lt "$ma_min" ] && ma_min=$m
-    sleep 5
+    sleep "$POLL_S"
 done
 rc=$(docker inspect -f '{{.State.ExitCode}}' "$cid")
 oom=$(docker inspect -f '{{.State.OOMKilled}}' "$cid")
