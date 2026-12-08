@@ -24,8 +24,8 @@
   When you reach a limit the API answers HTTP 429 with a Retry-After header: wait that long. HTTP 403 means your
   address has been blocked by the site's protection: stop your script and do not retry (every retry extends the
   block), and write to
-  =succeed "." do
-    =mail_to ApiAccess::CONTACT
+  =mail_to ApiAccess::CONTACT
+  with your IP address and what you were running.
 %p
   Please cite AntCat in your work:
   =ApiAccess::CITATION

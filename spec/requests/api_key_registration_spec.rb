@@ -82,6 +82,8 @@ describe "Registering for a free API key" do
       key = response.body[/ac_[1-9A-HJ-NP-Za-km-z]{#{ApiKey::KEY_RANDOM_LENGTH}}/o]
       expect(key).to be_present
       expect(ApiKey.find_active_by_key(key)).to eq api_key
+      # what to do when refused: 429 wait, 403 stop (2026-12-08)
+      expect(response.body).to include "HTTP 429", "HTTP 403", "do not retry", ApiAccess::CONTACT
 
       copy = deliveries.last
       expect(copy.to).to eq [Settings.api_keys.registration_copy_to]
