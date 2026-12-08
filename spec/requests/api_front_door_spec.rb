@@ -34,6 +34,15 @@ describe "API front door" do
     end
   end
 
+  # 2026-12-07: a script kept retrying after HTTP 403 answers from the sites' protection; every retry extended the
+  # block. 429 was explained, 403 was not.
+  it "tells programs that a 403 means stop, not retry" do
+    get "/llms.txt"
+    line = response.body.lines.find { |l| l.include?("HTTP 403") }
+    expect(line).to be_present
+    expect(line).to include "stop", "retry", "antcat@antcat.org"
+  end
+
   # /llms.txt is a page of the app (`LlmsTxtController`), no longer a file in public/. nginx must pass
   # it on like every other address: a location that served files itself would answer 404.
   describe "nginx (dockerized_app/nginx/default.conf)" do
