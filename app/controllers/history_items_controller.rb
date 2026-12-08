@@ -3,12 +3,17 @@
 # Taxonomic history items of protonyms.
 #
 # Routes: POST /protonyms/:protonym_id/history_items (helpers); GET /protonyms/:protonym_id/history_items/new
-# (helpers); GET /history_items (anyone); GET /history_items/:id/edit (helpers); GET /history_items/:id (anyone);
+# (helpers); GET /history_items (anyone); GET /history_items/:id/edit (helpers); GET /history_items/:id (signed in);
 # PATCH /history_items/:id (helpers); PUT /history_items/:id (helpers); DELETE /history_items/:id (editors).
 # Purpose, rights and tests of each: docs/catalog/routes.tsv.
+#
+# The page of a single item is for signed-in users since 2026-12-08: on 7 Dec 2026 a scraper on 22,000 addresses
+# requested these pages by id (27,000 in two hours) and the site stopped answering in time. Every history line is
+# still public on its protonym and catalog pages, and in the API (/v1/history_items).
 class HistoryItemsController < ApplicationController
   PER_PAGE_OPTIONS = [30, 100, 500]
 
+  before_action :authenticate_user!, only: [:show]
   before_action :ensure_user_is_at_least_helper, except: [:index, :show]
   before_action :ensure_user_is_editor, only: [:destroy]
   before_action :ensure_regexp_search_allowed, only: [:index]

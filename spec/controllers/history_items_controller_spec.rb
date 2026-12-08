@@ -4,6 +4,15 @@ require 'rails_helper'
 
 describe HistoryItemsController do
   describe "forbidden actions" do
+    # Since 2026-12-08 the page of a single item is for signed-in users (the scraper of 7 Dec 2026); the list
+    # stays open.
+    context "when not signed in", as: :visitor do
+      let!(:history_item) { create :history_item, :taxt }
+
+      specify { expect(get(:show, params: { id: history_item.id })).to redirect_to_signin_form }
+      specify { expect(get(:index)).to have_http_status :ok }
+    end
+
     context "when signed in as a user", as: :user do
       specify { expect(get(:new, params: { protonym_id: 1 })).to have_http_status :forbidden }
       specify { expect(get(:edit, params: { id: 1 })).to have_http_status :forbidden }
@@ -14,6 +23,12 @@ describe HistoryItemsController do
     context "when signed in as a helper editor", as: :helper do
       specify { expect(delete(:destroy, params: { id: 1 })).to have_http_status :forbidden }
     end
+  end
+
+  describe "GET show", as: :user do
+    let!(:history_item) { create :history_item, :taxt }
+
+    specify { expect(get(:show, params: { id: history_item.id })).to render_template :show }
   end
 
   describe "POST create", as: :helper do
