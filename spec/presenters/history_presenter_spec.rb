@@ -472,11 +472,12 @@ describe HistoryPresenter, :relational_hi do
             protonym: protonym, object_taxon: object_taxon
         end
 
-        it 'places the group at its earliest item, with citations in chronological order' do
-          expect(presenter.grouped_items.map(&:items)).to eq [[item_1], [item_4, item_2], [item_3]]
+        # Since 11 Dec 2026 only neighbours form a line (a name that returns to a genus).
+        it 'shows each item where it stands' do
+          expect(presenter.grouped_items.map(&:items)).to eq [[item_1], [item_2], [item_3], [item_4]]
         end
 
-        context 'when the group\'s earliest item comes after the other items' do
+        context 'when the editors put the group\'s items next to each other' do
           before do
             item_1.update_columns(position: 4)
             item_2.update_columns(position: 2)
@@ -484,7 +485,7 @@ describe HistoryPresenter, :relational_hi do
             item_4.update_columns(position: 3)
           end
 
-          it 'places the group at its earliest item, not by id' do
+          it 'groups them, with citations in chronological order, where the editors put them' do
             expect(presenter.grouped_items.map(&:items)).to eq [[item_3], [item_4, item_2], [item_1]]
           end
         end
