@@ -30,18 +30,27 @@ class HistoryPresenter
     # `position` is scoped per protonym, so it only means something when all items
     # belong to one protonym. Lists that mix protonyms (items shown "as object" on
     # another taxon's page) keep the type, year, date order.
+    #
+    # On one protonym, only neighbouring items (in the editors' order) with the same
+    # group key form a line. A name that returns to a genus it was in before
+    # ("Combination in Stigmatomma" 1893, other genera, "Combination in Stigmatomma"
+    # 2012) shows two lines, each where it stands; grouping by key alone had put the
+    # 2012 citation inside the 1893 line (Bradley Reynolds, 11 Dec 2026).
     def grouped_items_array
       items = history_items.left_joins(:reference).
         select('history_items.*, references.year AS reference_year, references.date AS reference_date')
 
+      return grouped_items_of_one_protonym(items) if single_protonym?(items)
+
       groups = items.group_by { |item| item.group_key(template_name) }.values
+      groups.map { |group| group.sort_by(&method(:chronological_sort_key)) }.
+        sort_by { |group| group.map(&method(:type_sort_key)).min }
+    end
 
-      one_protonym = single_protonym?(items)
-      group_sort_key = one_protonym ? method(:editor_sort_key) : method(:type_sort_key)
-      item_sort_key = one_protonym ? method(:year_then_editor_sort_key) : method(:chronological_sort_key)
-
-      groups.map { |group| group.sort_by(&item_sort_key) }.
-        sort_by { |group| group.map(&group_sort_key).min }
+    def grouped_items_of_one_protonym items
+      items.sort_by(&method(:editor_sort_key)).
+        chunk_while { |item, next_item| item.group_key(template_name) == next_item.group_key(template_name) }.
+        map { |group| group.sort_by(&method(:year_then_editor_sort_key)) }
     end
 
     def single_protonym? items
