@@ -41,7 +41,14 @@ class HistoryPresenter
       item_sort_key = one_protonym ? method(:year_then_editor_sort_key) : method(:chronological_sort_key)
 
       groups.map { |group| group.sort_by(&item_sort_key) }.
-        sort_by { |group| group.map(&group_sort_key).min }
+        sort_by { |group| group_place(group, group_sort_key, one_protonym) }
+    end
+
+    # A line stands at its earliest item, or at its latest for types placed that way (Combination in): a name
+    # that returns to a genus keeps one line for it, after the genera it was in meanwhile.
+    def group_place group, group_sort_key, one_protonym
+      keys = group.map(&group_sort_key)
+      one_protonym && group.first.definition.place_group_at_latest_item? ? keys.max : keys.min
     end
 
     def single_protonym? items
