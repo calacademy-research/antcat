@@ -497,6 +497,38 @@ describe HistoryItem, :relational_hi do
       end
     end
 
+    context 'when `type` is `MISSPELLED_AS` and the spelling was typed without italics' do
+      context 'with a species-group protonym' do
+        let(:history_item) do
+          create :history_item, :misspelled_as, text_value: '4spinosus', protonym: create(:protonym, :species_group)
+        end
+
+        it 'stores and prints the spelling in italics' do
+          expect(history_item.text_value).to eq '<i>4spinosus</i>'
+          expect(history_item.to_taxt).
+            to eq "[Misspelled as {misspelling <i>4spinosus</i>} by #{history_item.citation_taxt}.]"
+        end
+      end
+
+      context 'with a genus-group protonym' do
+        let(:history_item) do
+          create :history_item, :misspelled_as, text_value: 'Dorilus', protonym: create(:protonym, :genus_group)
+        end
+
+        specify { expect(history_item.text_value).to eq '<i>Dorilus</i>' }
+      end
+
+      context 'with a family-group protonym' do
+        let(:history_item) do
+          create :history_item, :misspelled_as, text_value: 'Dorilinae', protonym: create(:protonym, :family_group)
+        end
+
+        it 'keeps it roman' do
+          expect(history_item.text_value).to eq 'Dorilinae'
+        end
+      end
+    end
+
     context 'when `type` is `EMENDATION`' do
       context 'with subtype `Justified`' do
         let(:history_item) { create :history_item, :emendation }
