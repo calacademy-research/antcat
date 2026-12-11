@@ -127,8 +127,8 @@ module History
         group_key: ->(o) { [o.type, 'object_taxon_id', o.object_taxon_id, o.force_author_citation?] },
         # A name that returns to a genus it was in before keeps one line for that genus, as in the NGC and
         # AntCat ("combination in Stigmatomma: Emery, 1893m: 14; Yoshimura & Fisher, 2012a: 19" after the
-        # Amblyopone line); the line stands at its latest citation, so the lines read in date order
-        # (Bradley Reynolds, 11 Dec 2026, Fulakora chilensis).
+        # Amblyopone line); the line stands at its latest item in the editors' order, which reads in date
+        # order when the items are in date order (Bradley Reynolds, 11 Dec 2026, Fulakora chilensis).
         place_group_at: :latest,
 
         templates: {
