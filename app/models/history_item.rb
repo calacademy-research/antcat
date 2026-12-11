@@ -159,10 +159,11 @@ class HistoryItem < ApplicationRecord
     # ("<i>atrata</i>"); an editor who types the spelling without "<i>" gets it in italics (Bradley Reynolds,
     # 11 Dec 2026: "4spinosus" showed in roman). Family-group spellings stay roman, as AntCat prints them.
     def italicize_misspelled_spelling
-      return if text_value.blank? || text_value.include?('<i>')
+      return if text_value.blank? || text_value.match?(/<(i|em)>/i)
       return unless protonym && (protonym.genus_group_name? || protonym.species_group_name?)
 
-      self.text_value = "<i>#{text_value}</i>"
+      # Runs before strip_attributes, so the spelling is stripped here.
+      self.text_value = "<i>#{text_value.strip}</i>"
     end
 
     def validate_type_specific_attributes

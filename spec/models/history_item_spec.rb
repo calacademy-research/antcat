@@ -518,6 +518,14 @@ describe HistoryItem, :relational_hi do
         specify { expect(history_item.text_value).to eq '<i>Dorilus</i>' }
       end
 
+      context 'with spaces around the spelling' do
+        let(:history_item) do
+          create :history_item, :misspelled_as, text_value: ' Dorilus ', protonym: create(:protonym, :genus_group)
+        end
+
+        specify { expect(history_item.text_value).to eq '<i>Dorilus</i>' }
+      end
+
       context 'with a family-group protonym' do
         let(:history_item) do
           create :history_item, :misspelled_as, text_value: 'Dorilinae', protonym: create(:protonym, :family_group)
