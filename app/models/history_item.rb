@@ -66,6 +66,7 @@ class HistoryItem < ApplicationRecord
   validate :validate_nomen_nudum_name, if: -> { type == History::Definitions::NOMEN_NUDUM_CITATION }
 
   before_validation :cleanup_and_convert_taxts
+  before_validation :italicize_misspelled_spelling, if: -> { type == History::Definitions::MISSPELLED_AS }
 
   scope :persisted, -> { where.not(id: nil) }
   scope :unranked_and_for_rank, ->(taxon_type) { where(rank: [nil, taxon_type]) }
@@ -152,6 +153,17 @@ class HistoryItem < ApplicationRecord
 
     def cleanup_and_convert_taxts
       cleanup_and_convert_taxt_columns :taxt, :citation_note
+    end
+
+    # A misspelling of a genus- or species-group name is printed in italics, as the converted lines are
+    # ("<i>atrata</i>"); an editor who types the spelling without "<i>" gets it in italics (Bradley Reynolds,
+    # 11 Dec 2026: "4spinosus" showed in roman). Family-group spellings stay roman, as AntCat prints them.
+    def italicize_misspelled_spelling
+      return if text_value.blank? || text_value.match?(/<(i|em)>/i)
+      return unless protonym && (protonym.genus_group_name? || protonym.species_group_name?)
+
+      # Runs before strip_attributes, so the spelling is stripped here.
+      self.text_value = "<i>#{text_value.strip}</i>"
     end
 
     def validate_type_specific_attributes
