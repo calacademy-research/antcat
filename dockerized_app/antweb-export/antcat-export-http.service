@@ -1,0 +1,29 @@
+# /etc/systemd/system/antcat-export-http.service -- serves the AntWeb export to the private
+# network only (source: antcat repo dockerized_app/antweb-export/).
+#   http://10.124.0.5:9090/antcat.antweb.txt  (nothing else; see /etc/antcat-export/nginx.conf)
+# nginx in a container from the image the web service already uses, read-only root filesystem,
+# the export directory mounted read-only. The port is published on 10.124.0.5 only, so it does
+# not answer on the public address 147.182.238.155.
+[Unit]
+Description=AntCat AntWeb export file server (10.124.0.5:9090, one file)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStartPre=-/usr/bin/docker rm -f antcat-export-http
+ExecStart=/usr/bin/docker run --rm --name antcat-export-http \
+    --read-only --tmpfs /tmp \
+    --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
+    --security-opt no-new-privileges \
+    --memory 64m --log-opt max-size=10m --log-opt max-file=2 \
+    -p 10.124.0.5:9090:9090 \
+    -v /etc/antcat-export/nginx.conf:/etc/nginx/nginx.conf:ro \
+    -v /var/www/antcat-2/data/output:/srv/export:ro \
+    --entrypoint nginx nginx:1.30.7 -g "daemon off;"
+ExecStop=/usr/bin/docker stop antcat-export-http
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

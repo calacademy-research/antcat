@@ -1,0 +1,137 @@
+#!/bin/bash
+# antcat-antweb-export -- nightly AntWeb export of the AntCat catalog, run on the host antcat-prod.
+#
+# Installed at /usr/local/sbin/antcat-antweb-export (root 755); source in the antcat repository,
+# dockerized_app/antweb-export/. Cron: /etc/cron.d/antcat-antweb-export.
+#
+# What it does:
+#   runs `rake antweb:export` in a SEPARATE, short-lived container ("antcat-antweb-export-run")
+#   from the image the running antcat-app container uses, so a deploy or the Sunday app restart
+#   does not kill it. The checkout /var/www/antcat-2 is mounted read-only; only data/output/ is
+#   writable. The export only reads the database (same credentials as the app, taken from
+#   antcat-app's environment into a root-only file under /run that is removed on exit).
+#   The exporter writes <file>.tmp and renames it over the old file only when complete, so a
+#   failed run keeps the previous file and the file server never serves a partial one.
+#
+# Guards (each ends the run with one ERROR line and exit 1; the previous file stays):
+#   - another run active (flock);
+#   - hold file /root/antcat-prod-hold not empty: waits up to HOLD_WAIT_MIN minutes, then skips;
+#   - memory: the container gets a hard limit (RAM, no swap) of
+#       limit = min(LIMIT_MAX_MB, MemAvailable - RESERVE_MB)
+#     and the run is skipped when that is below LIMIT_MIN_MB. So the host keeps at least
+#     RESERVE_MB available for the web app even if the export uses its whole limit.
+#   - fewer than MIN_LINES lines in the result.
+#
+# Gems: startup.sh installs them into the checkout's vendor/bundle and records that path in the
+# app container's own /usr/local/bundle/config, which a new container does not have, so the run
+# sets BUNDLE_PATH=vendor/bundle (same gems, read-only).
+#
+# Usage:  antcat-antweb-export                 nightly: writes data/output/antcat.antweb.txt
+#         antcat-antweb-export NAME.txt        writes data/output/NAME.txt (test runs)
+# Output: syslog tag antcat-antweb-export (journalctl -t antcat-antweb-export), and
+#         /var/lib/antcat-antweb-export/last-run (key=value: result, start, seconds, lines, bytes,
+#         limit_mb, peak_mb, memavail_start_mb, memavail_min_mb) for monitoring.
+# Exit:   0 = file written with at least MIN_LINES lines; 1 = anything else.
+# Test hooks: the paths below can be moved with ANTWEB_EXPORT_* environment variables, used only by
+# spec/dockerized_app/antweb_export_test.sh (fake docker, temporary directories). Cron sets none.
+set -uo pipefail
+
+TAG=antcat-antweb-export
+HOLD=${ANTWEB_EXPORT_HOLD:-/root/antcat-prod-hold}
+HOLD_WAIT_MIN=${ANTWEB_EXPORT_HOLD_WAIT_MIN:-15}
+HOLD_POLL_S=${ANTWEB_EXPORT_HOLD_POLL_S:-60}
+CHECKOUT=${ANTWEB_EXPORT_CHECKOUT:-/var/www/antcat-2}
+OUTDIR=$CHECKOUT/data/output
+NAME=${1:-antcat.antweb.txt}
+OUT_ON_HOST=$OUTDIR/$NAME
+APP=antcat-app
+RUN=antcat-antweb-export-run
+NETWORK=dockerized_app_antcat-network
+RESERVE_MB=1024      # always left available on the host for the web app
+LIMIT_MIN_MB=512     # measured peak 468 MB on 2026-12-08 (see README) plus margin
+LIMIT_MAX_MB=768
+MIN_LINES=29001      # AntWeb refuses files of 29,000 lines or fewer
+STATE_DIR=${ANTWEB_EXPORT_STATE_DIR:-/var/lib/antcat-antweb-export}
+RUN_DIR=${ANTWEB_EXPORT_RUN_DIR:-/run}
+LOCK=$RUN_DIR/antcat-antweb-export.lock
+MEMINFO=${ANTWEB_EXPORT_MEMINFO:-/proc/meminfo}
+CGROUP_DIR=${ANTWEB_EXPORT_CGROUP_DIR:-/sys/fs/cgroup/system.slice}
+POLL_S=${ANTWEB_EXPORT_POLL_S:-5}
+
+log() { logger -t "$TAG" -p "user.$1" -- "$2"; echo "$(date '+%F %T') $2"; }
+memavail_mb() { awk '/^MemAvailable:/ {print int($2/1024)}' "$MEMINFO"; }
+
+mkdir -p "$STATE_DIR"
+start=$(date +%s)
+result=ERROR; secs=""; lines=""; bytes=""; limit=""; peak=""; ma_start=""; ma_min=""
+write_state() {
+    printf 'result=%s\nfile=%s\nstart=%s\nseconds=%s\nlines=%s\nbytes=%s\nlimit_mb=%s\npeak_mb=%s\nmemavail_start_mb=%s\nmemavail_min_mb=%s\n' \
+        "$result" "$OUT_ON_HOST" "$(date -d @"$start" '+%F %T %Z')" "$secs" "$lines" "$bytes" \
+        "$limit" "$peak" "$ma_start" "$ma_min" > "$STATE_DIR/last-run.tmp" && mv "$STATE_DIR/last-run.tmp" "$STATE_DIR/last-run"
+}
+fail() { log err "ERROR: $*"; result=ERROR; write_state; exit 1; }
+skip() { log err "SKIPPED: $*"; result=SKIPPED; write_state; exit 1; }
+
+case "$NAME" in */*|.*|'') fail "bad file name '$NAME'";; esac
+
+exec 9>"$LOCK"
+flock -n 9 || fail "another export is still running (lock $LOCK)"
+
+# Hold file: other work writes to production while it is not empty.
+waited=0
+while [ -s "$HOLD" ]; do
+    [ "$waited" -ge "$HOLD_WAIT_MIN" ] && skip "hold file $HOLD not empty after ${HOLD_WAIT_MIN} min: $(head -c 200 "$HOLD" | tr '\n' ' ')"
+    [ "$waited" = 0 ] && log info "hold file $HOLD not empty, waiting up to ${HOLD_WAIT_MIN} min"
+    sleep "$HOLD_POLL_S"; waited=$((waited + 1))
+done
+
+# Memory: size the hard limit from what is available now.
+ma_start=$(memavail_mb); ma_min=$ma_start
+limit=$(( ma_start - RESERVE_MB )); [ "$limit" -gt "$LIMIT_MAX_MB" ] && limit=$LIMIT_MAX_MB
+[ "$limit" -ge "$LIMIT_MIN_MB" ] || skip "MemAvailable ${ma_start} MB leaves ${limit} MB after the ${RESERVE_MB} MB reserve; the export needs ${LIMIT_MIN_MB} MB"
+
+img=$(docker inspect -f '{{.Image}}' "$APP") || fail "cannot read the image of $APP"
+envfile=$(mktemp "$RUN_DIR/antcat-antweb-export-env.XXXXXX") || fail "mktemp failed"
+trap 'rm -f "$envfile"; docker rm -f "$RUN" >/dev/null 2>&1' EXIT
+chmod 600 "$envfile"
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$APP" \
+    | grep -E '^(RAILS_ENV|DB_[A-Z]+|NO_DEV_MONKEY_PATCHES|LANG)=' > "$envfile" || fail "cannot read the environment of $APP"
+docker rm -f "$RUN" >/dev/null 2>&1
+
+log info "START export to $OUT_ON_HOST (image ${img:7:12}, limit ${limit} MB, MemAvailable ${ma_start} MB)"
+cid=$(docker run -d --name "$RUN" --network "$NETWORK" \
+        --memory "${limit}m" --memory-swap "${limit}m" --cpus 1 --cpu-shares 256 \
+        -u antcat --env-file "$envfile" -w /app \
+        -e BUNDLE_PATH=vendor/bundle -e HOME=/tmp \
+        -v "$CHECKOUT":/app:ro \
+        -v "$CHECKOUT/config/server.yml.example":/app/config/server.yml:ro \
+        -v "$CHECKOUT/dockerized_app/database.yml":/app/config/database.yml:ro \
+        -v /dev/null:/app/dockerized_app/.env:ro \
+        -v "$OUTDIR":/app/data/output:rw \
+        --tmpfs /app/tmp:rw,size=128m,uid=1000,gid=1001 \
+        --tmpfs /app/log:rw,size=16m,uid=1000,gid=1001 \
+        "$img" nice -n 19 bundle exec rake "antweb:export[data/output/$NAME]") \
+    || fail "docker run failed"
+rm -f "$envfile"
+
+cg=$CGROUP_DIR/docker-$cid.scope
+while [ "$(docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null)" = true ]; do
+    p=$(cat "$cg/memory.peak" 2>/dev/null) && peak=$(( p / 1048576 ))
+    m=$(memavail_mb); [ "$m" -lt "$ma_min" ] && ma_min=$m
+    sleep "$POLL_S"
+done
+rc=$(docker inspect -f '{{.State.ExitCode}}' "$cid")
+oom=$(docker inspect -f '{{.State.OOMKilled}}' "$cid")
+docker logs "$cid" 2>&1 | tr '\r' '\n' | grep -v -E '^(Progress: .*|[[:space:]]*)$' | tail -40 | logger -t "$TAG" -p user.info
+docker rm "$cid" >/dev/null 2>&1
+secs=$(( $(date +%s) - start ))
+
+[ "$oom" = true ] && fail "export killed at its ${limit} MB memory limit after ${secs}s (peak ${peak} MB); previous file kept"
+[ "$rc" = 0 ] || fail "rake antweb:export exited $rc after ${secs}s; previous file kept: $(stat -c '%y %s bytes' "$OUT_ON_HOST" 2>&1)"
+mtime=$(stat -c %Y "$OUT_ON_HOST") || fail "$OUT_ON_HOST missing after a successful rake"
+[ "$mtime" -ge "$start" ] || fail "$OUT_ON_HOST was not replaced (mtime $(date -d @"$mtime" '+%F %T'))"
+lines=$(wc -l < "$OUT_ON_HOST"); bytes=$(stat -c %s "$OUT_ON_HOST")
+[ "$lines" -ge "$MIN_LINES" ] || fail "$OUT_ON_HOST has $lines lines (AntWeb needs more than 29,000) bytes=$bytes seconds=$secs"
+result=OK; write_state
+log info "OK $OUT_ON_HOST lines=$lines bytes=$bytes seconds=$secs limit_mb=$limit peak_mb=$peak memavail_start_mb=$ma_start memavail_min_mb=$ma_min"
+exit 0
