@@ -28,7 +28,10 @@ describe DatabaseScripts::EndDataAttributes do
 
     describe "#description" do
       specify do
-        expect(end_data_attributes.description).to start_with "Obsolete combinations are excluded"
+        expect(end_data_attributes.description).to eq(
+          "Obsolete combinations are excluded: living species have been placed in genera that are now fossil only " \
+          "(for example *Prionomyrmex macrops*).\n"
+        )
       end
     end
 
