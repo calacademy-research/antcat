@@ -8,11 +8,9 @@ module DatabaseScripts
     end
 
     def results
-      Protonym.joins(:taxa).
-        where(taxa: { status: [Status::VALID, Status::SYNONYM] }).
-        group('protonyms.id').having('COUNT(protonym_id) > 1').
-        where.not(id: covered_in_related_scripts).
-        reject { |protonym| self.class.looks_like_a_false_positive?(protonym) }
+      protonyms = candidates
+      false_positives = protonyms.select { |protonym| self.class.looks_like_a_false_positive?(protonym) }
+      protonyms.where.not(id: false_positives.map(&:id))
     end
 
     def render
@@ -30,6 +28,13 @@ module DatabaseScripts
     end
 
     private
+
+      def candidates
+        Protonym.joins(:taxa).
+          where(taxa: { status: [Status::VALID, Status::SYNONYM] }).
+          group('protonyms.id').having('COUNT(protonym_id) > 1').
+          where.not(id: covered_in_related_scripts)
+      end
 
       def covered_in_related_scripts
         DatabaseScripts::ProtonymsWithMoreThanOneValidTaxon.new.results.select(:id) +

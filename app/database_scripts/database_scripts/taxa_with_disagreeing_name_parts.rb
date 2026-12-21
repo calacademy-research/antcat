@@ -129,7 +129,8 @@ issue_description:
 
 description: >
   Obsolete combinations, unavailable names and unavailable misspellings keep the spelling of their source. For these,
-  a species or subspecies epithet is reported only when its first three letters differ from those of the parent.
+  a species or subspecies epithet is reported only when its first three letters differ from those of the parent, so a
+  wrong parent with a similar epithet is not found.
 
 related_scripts:
   - TaxaWithDisagreeingTaxonRelations

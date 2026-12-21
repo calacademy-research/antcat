@@ -7,8 +7,9 @@ describe DatabaseScripts::TaxaWithDisagreeingNameParts do
   let(:genus) { create :genus, name_string: 'Atta' }
   let(:species) { create :species, name_string: 'Atta mellea', genus: genus }
 
-  def create_subspecies name_string, *traits
-    create :subspecies, *traits, name_string: name_string, species: species, genus: genus
+  def create_subspecies name_string, status
+    current_taxon = species if Status.requires_current_taxon?(Status.const_get(status.upcase))
+    create :subspecies, status, name_string: name_string, species: species, genus: genus, current_taxon: current_taxon
   end
 
   describe "the species epithet of a subspecies" do
@@ -26,7 +27,7 @@ describe DatabaseScripts::TaxaWithDisagreeingNameParts do
       expect(script.empty?).to eq true
     end
 
-    [:obsolete_combination, :unavailable].each do |status|
+    [:obsolete_combination, :unavailable, :unavailable_misspelling].each do |status|
       it "keeps the spelling of its source when the subspecies has the status #{status}" do
         create_subspecies 'Atta melleus minor', status
 
@@ -43,10 +44,10 @@ describe DatabaseScripts::TaxaWithDisagreeingNameParts do
   end
 
   describe "the epithets of an infrasubspecies" do
-    let(:subspecies) { create_subspecies 'Atta mellea fuscus' }
+    let(:subspecies) { create_subspecies 'Atta mellea fuscus', :valid }
 
     def create_infrasubspecies name_string
-      create :infrasubspecies, name_string: name_string, subspecies: subspecies, species: species, genus: genus
+      create :infrasubspecies, :unavailable, name_string: name_string, subspecies: subspecies, species: species, genus: genus
     end
 
     it "are not reported for a different ending (always an unavailable name)" do

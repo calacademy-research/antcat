@@ -10,7 +10,7 @@ describe DatabaseScripts::ProtonymsWithMoreThanOneValidTaxonOrSynonym do
 
     before do
       create :species, protonym: protonym
-      create :species, :synonym, protonym: protonym
+      create :species, :synonym, protonym: protonym, current_taxon: create(:species)
     end
 
     specify { expect(script.results).to eq [protonym] }
@@ -24,6 +24,17 @@ describe DatabaseScripts::ProtonymsWithMoreThanOneValidTaxonOrSynonym do
     before do
       create :subfamily, :synonym, protonym: protonym
       create :tribe, protonym: protonym
+    end
+
+    specify { expect(script.results).to eq [] }
+  end
+
+  context "when a genus and its subgenus share the protonym" do
+    let(:protonym) { create :protonym, :genus_group }
+
+    before do
+      create :genus, :synonym, protonym: protonym, current_taxon: create(:genus)
+      create :subgenus, protonym: protonym
     end
 
     specify { expect(script.results).to eq [] }

@@ -25,7 +25,7 @@ describe DatabaseScripts::ExtantTaxaInFossilGenera do
   context "when the taxon is an obsolete combination" do
     before do
       fossil_genus = create :genus, protonym: create(:protonym, :genus_group, :fossil)
-      create :species, :obsolete_combination, genus: fossil_genus
+      create :species, :obsolete_combination, genus: fossil_genus, current_taxon: create(:species)
     end
 
     specify { expect(script.results).to eq [] }

@@ -52,10 +52,12 @@ module DatabaseScripts
 
       # The reference after a misspelling is the work that misspelled the name, not the author citation of the name.
       def ids_citing_only_misspellings
-        candidates.pluck(:id, :taxt).filter_map do |id, taxt|
-          tax_ids = taxt.scan(TAX_AND_REF_TAGS_REGEX).map(&:first).uniq
-          id if Taxon.where(id: tax_ids, status: Status::UNAVAILABLE_MISSPELLING).count == tax_ids.size
+        tax_ids_by_item = candidates.pluck(:id, :taxt).to_h do |id, taxt|
+          [id, taxt.scan(TAX_AND_REF_TAGS_REGEX).map { |(tax_id, _ref_id)| tax_id.to_i }]
         end
+        misspelling_ids = Taxon.where(id: tax_ids_by_item.values.flatten.uniq, status: Status::UNAVAILABLE_MISSPELLING).ids
+
+        tax_ids_by_item.select { |_id, tax_ids| (tax_ids - misspelling_ids).empty? }.keys
       end
 
       def check_usage taxt

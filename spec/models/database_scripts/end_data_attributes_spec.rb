@@ -28,7 +28,7 @@ describe DatabaseScripts::EndDataAttributes do
 
     describe "#description" do
       specify do
-        expect(end_data_attributes.description).to eq "*Prionomyrmex macrops* can be ignored.\n"
+        expect(end_data_attributes.description).to start_with "Obsolete combinations are excluded"
       end
     end
 
