@@ -14,6 +14,13 @@ module DatabaseScripts
       Taxon.species_group_names.joins(:name, protonym: :name).
         where.not(original_combination: true).
         where("names.cleaned_name = names_protonyms.cleaned_name").
+        where.not(<<~SQL.squish, misspelling: Status::UNAVAILABLE_MISSPELLING).
+          taxa.status = :misspelling AND EXISTS (
+            SELECT 1 FROM taxa original_combinations
+            WHERE original_combinations.protonym_id = taxa.protonym_id
+            AND original_combinations.original_combination = TRUE
+          )
+        SQL
         limit(LIMIT)
     end
 
@@ -46,6 +53,10 @@ issue_description: This species-group taxon has the same cleaned name as its pro
 
 description: >
   "Non-original combinations" as is not having the `taxa.original_combination` flag.
+
+
+  An unavailable misspelling is excluded when its protonym has another taxon flagged as original combination: it
+  holds the spelling as printed, and the flagged taxon holds the corrected spelling.
 
 
   Can be updated by script (see %github1091).

@@ -3,6 +3,7 @@
 module DatabaseScripts
   class HistoryItemsWithRefTagsAsAuthorCitations < DatabaseScript
     LIMIT = 100
+    TAX_AND_REF_TAGS_REGEX = /\{#{Taxt::TAX_TAG} (?<tax_id>[0-9]+)\} \{#{Taxt::REF_TAG} (?<ref_id>[0-9]+)\}/
 
     def statistics
       <<~STR.html_safe
@@ -11,10 +12,7 @@ module DatabaseScripts
     end
 
     def results
-      HistoryItem.taxts_only.
-        where("taxt REGEXP ?", "\\{#{Taxt::TAX_TAG} [0-9]+\\} \\{#{Taxt::REF_TAG} [0-9]+\\}").
-        where.not("taxt LIKE ?", "%nomen nudum%").
-        limit(LIMIT)
+      candidates.where.not(id: ids_citing_only_misspellings).limit(LIMIT)
     end
 
     def render
@@ -46,10 +44,24 @@ module DatabaseScripts
 
     private
 
+      def candidates
+        HistoryItem.taxts_only.
+          where("taxt REGEXP ?", "\\{#{Taxt::TAX_TAG} [0-9]+\\} \\{#{Taxt::REF_TAG} [0-9]+\\}").
+          where.not("taxt LIKE ?", "%nomen nudum%")
+      end
+
+      # The reference after a misspelling is the work that misspelled the name, not the author citation of the name.
+      def ids_citing_only_misspellings
+        candidates.pluck(:id, :taxt).filter_map do |id, taxt|
+          tax_ids = taxt.scan(TAX_AND_REF_TAGS_REGEX).map(&:first).uniq
+          id if Taxon.where(id: tax_ids, status: Status::UNAVAILABLE_MISSPELLING).count == tax_ids.size
+        end
+      end
+
       def check_usage taxt
         matches = true
 
-        ids = taxt.scan(/\{#{Taxt::TAX_TAG} (?<tax_id>[0-9]+)\} \{#{Taxt::REF_TAG} (?<ref_id>[0-9]+)\}/o)
+        ids = taxt.scan(TAX_AND_REF_TAGS_REGEX)
 
         string = +''
         ids.each do |(tax_id, ref_id)|
@@ -84,7 +96,8 @@ section: regression-test
 tags: [taxt-hist, has-quick-fix]
 
 description: >
-  The current batch mainly contains false positives due to how we format *nomina nuda* and some unavailable names.
+  Items that only cite unavailable misspellings this way are excluded: there, the reference is the work that
+  misspelled the name.
 
 
   **Note that "tax/ref matches" in the "Check usage" column just means that the ID for `ref` tag

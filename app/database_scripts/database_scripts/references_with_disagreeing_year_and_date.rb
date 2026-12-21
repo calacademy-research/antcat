@@ -3,7 +3,10 @@
 module DatabaseScripts
   class ReferencesWithDisagreeingYearAndDate < DatabaseScript
     def results
-      Reference.where.not("date REGEXP CONCAT('^', year)")
+      Reference.where.not("date REGEXP CONCAT('^', year)").
+        where.not(<<~SQL.squish)
+          online_early = TRUE AND stated_year IS NOT NULL AND stated_year <> '' AND date LIKE CONCAT(stated_year, '%')
+        SQL
     end
 
     def render
@@ -26,6 +29,10 @@ __END__
 
 section: regression-test
 tags: [references, disagreeing-data]
+
+description: >
+  The date is that of the printed version. For a reference marked "online early" it may therefore start with the
+  stated year (the printed year) instead of the year (the year of publication online).
 
 related_scripts:
   - ReferencesWithDisagreeingYearAndDate
