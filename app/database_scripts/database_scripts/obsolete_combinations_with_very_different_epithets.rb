@@ -3,7 +3,8 @@
 module DatabaseScripts
   class ObsoleteCombinationsWithVeryDifferentEpithets < DatabaseScript
     FALSE_POSITIVES_CURRENT_TAXON_IDS = [
-      431926 # "ager agra"
+      431926, # "ager agra"
+      507529 # "afer afra"
     ]
 
     def results
