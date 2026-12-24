@@ -1,0 +1,9 @@
+# /etc/cron.d/antcat-antweb-export -- nightly AntWeb export (source: antcat repo dockerized_app/antweb-export/).
+# 00:45 host time (America/Los_Angeles). Measured 2026-12-08: 41 min 34 s, so it ends near 01:27
+# (near 01:42 after the longest hold-file wait of 15 min), before the 02:15 database dump, the
+# droplet's 03:00 dump, the Sunday 03:00 app restart and AntWeb's 05:00 fetch.
+# Log: journalctl -t antcat-antweb-export; last result: /var/lib/antcat-antweb-export/last-run
+# Turn off: rm /etc/cron.d/antcat-antweb-export
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+45 0 * * * root /usr/local/sbin/antcat-antweb-export >/dev/null 2>&1

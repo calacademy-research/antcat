@@ -58,13 +58,19 @@ jobs:
           fetch-depth: 1
 
       - name: ShellCheck
-        run: shellcheck --version && shellcheck script/deploy script/ci-deploy-staging script/ci-deploy-production spec/script/deploy_test.sh
+        run: |
+          shellcheck --version
+          shellcheck script/deploy script/ci-deploy-staging script/ci-deploy-production spec/script/deploy_test.sh \
+            dockerized_app/antweb-export/antcat-antweb-export spec/dockerized_app/antweb_export_test.sh
 
       - name: Tests (fake docker, local git repositories)
         run: |
           git config --global user.email ci@example.org
           git config --global user.name ci
           spec/script/deploy_test.sh
+
+      - name: AntWeb export tests (fake docker)
+        run: spec/dockerized_app/antweb_export_test.sh
 
   release-tools:
     name: Release gate (unit tests)
