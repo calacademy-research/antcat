@@ -88,6 +88,37 @@ describe HistoryPresenter, :relational_hi do
         end
       end
 
+      # A name that returns to a genus it was in before: one line for that genus, standing at its latest
+      # citation (Bradley Reynolds, 11 Dec 2026: Fulakora chilensis, catalog/507281; as in the NGC).
+      context 'with `COMBINATION_IN` items in the same genus that are not neighbours' do
+        let(:genus) { create :genus }
+        let(:other_genus) { create :genus }
+
+        let!(:item_1) do
+          create :history_item, :combination_in, :with_1758_reference, protonym: protonym, object_taxon: genus
+        end
+        let!(:item_2) do
+          create :history_item, :combination_in, :with_1758_reference, protonym: protonym, object_taxon: other_genus
+        end
+        let!(:item_3) do
+          create :history_item, :combination_in, :with_2000_reference, protonym: protonym, object_taxon: genus
+        end
+
+        it 'keeps one line for the genus, at its latest citation' do
+          expect(presenter.grouped_items.map(&:items)).to eq [[item_2], [item_1, item_3]]
+        end
+      end
+
+      context 'with `STATUS_AS_SPECIES` items with another line between them' do
+        let!(:item_1) { create :history_item, :status_as_species, :with_1758_reference, protonym: protonym }
+        let!(:item_2) { create :history_item, :taxt, protonym: protonym }
+        let!(:item_3) { create :history_item, :status_as_species, :with_2000_reference, protonym: protonym }
+
+        it 'keeps the line at its earliest item' do
+          expect(presenter.grouped_items.map(&:items)).to eq [[item_1, item_3], [item_2]]
+        end
+      end
+
       context 'with `COMBINATION_IN` items in the same genus, with and without `force_author_citation`' do
         let(:object_taxon) { create :genus }
 
@@ -429,8 +460,9 @@ describe HistoryPresenter, :relational_hi do
             protonym: protonym, object_taxon: object_taxon
         end
 
-        it 'places the group at its earliest item, with citations in chronological order' do
-          expect(presenter.grouped_items.map(&:items)).to eq [[item_1], [item_4, item_2], [item_3]]
+        # Combination in lines stand at their latest citation (11 Dec 2026).
+        it 'places the group at its latest item, with citations in chronological order' do
+          expect(presenter.grouped_items.map(&:items)).to eq [[item_1], [item_3], [item_4, item_2]]
         end
 
         context 'when the group\'s earliest item comes after the other items' do
@@ -441,7 +473,7 @@ describe HistoryPresenter, :relational_hi do
             item_4.update_columns(position: 3)
           end
 
-          it 'places the group at its earliest item, not by id' do
+          it 'places the group by position, not by id' do
             expect(presenter.grouped_items.map(&:items)).to eq [[item_3], [item_4, item_2], [item_1]]
           end
         end

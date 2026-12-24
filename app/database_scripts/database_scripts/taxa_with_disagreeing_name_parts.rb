@@ -2,6 +2,9 @@
 
 module DatabaseScripts
   class TaxaWithDisagreeingNameParts < DatabaseScript
+    # These keep the spelling of their source, so a different ending or a later correction is not an error.
+    HISTORICAL_STATUSES = SpeciesGroupTaxaNotSpelledForTheirGenusGender::HISTORICAL_STATUSES
+
     def empty?
       !(
         # Genus part.
@@ -47,29 +50,20 @@ module DatabaseScripts
     def species_part_of_subspecies_vs_species
       Subspecies.joins(:name).joins(:species).
         joins("JOIN names species_names ON species_names.id = species_taxa.name_id").
-        where(<<~SQL.squish)
-          SUBSTRING_INDEX(SUBSTRING_INDEX(names.name, ' ', 2), ' ', -1) !=
-          SUBSTRING_INDEX(SUBSTRING_INDEX(species_names.name, ' ', 2), ' ', -1)
-        SQL
+        where(*disagreeing_epithets("species_names", 2))
     end
 
     def species_part_of_infrasubspecies_vs_subspecies
       Infrasubspecies.joins(:name).joins(:subspecies).
         joins("JOIN names subspecies_names ON subspecies_names.id = subspecies_taxa.name_id").
-        where(<<~SQL.squish)
-          SUBSTRING_INDEX(SUBSTRING_INDEX(names.name, ' ', 2), ' ', -1) !=
-          SUBSTRING_INDEX(SUBSTRING_INDEX(subspecies_names.name, ' ', 2), ' ', -1)
-        SQL
+        where(*disagreeing_epithets("subspecies_names", 2))
     end
 
     # Subspecies part.
     def subspecies_part_of_infrasubspecies_vs_subspecies
       Infrasubspecies.joins(:name).joins(:subspecies).
         joins("JOIN names subspecies_names ON subspecies_names.id = subspecies_taxa.name_id").
-        where(<<~SQL.squish)
-          SUBSTRING_INDEX(SUBSTRING_INDEX(names.name, ' ', 3), ' ', -1) !=
-          SUBSTRING_INDEX(SUBSTRING_INDEX(subspecies_names.name, ' ', 3), ' ', -1)
-        SQL
+        where(*disagreeing_epithets("subspecies_names", 3))
     end
 
     def render
@@ -108,6 +102,21 @@ module DatabaseScripts
         end
       end
     end
+
+    private
+
+      # `position` is that of the epithet in the name: 2 for the species epithet, 3 for the subspecies epithet.
+      # For a historical record only an epithet that starts differently is reported (a wrong parent, not a spelling).
+      def disagreeing_epithets parent_names_table, position
+        epithet, parent_epithet = ['names', parent_names_table].map do |table|
+          "SUBSTRING_INDEX(SUBSTRING_INDEX(#{table}.name, ' ', #{position}), ' ', -1)"
+        end
+
+        [<<~SQL.squish, { historical: HISTORICAL_STATUSES }]
+          #{epithet} != #{parent_epithet} AND
+          (taxa.status NOT IN (:historical) OR LEFT(#{epithet}, 3) != LEFT(#{parent_epithet}, 3))
+        SQL
+      end
   end
 end
 
@@ -119,6 +128,9 @@ tags: [disagreeing-data, taxa, names]
 issue_description:
 
 description: >
+  Obsolete combinations, unavailable names and unavailable misspellings keep the spelling of their source. For these,
+  a species or subspecies epithet is reported only when its first three letters differ from those of the parent, so a
+  wrong parent with a similar epithet is not found.
 
 related_scripts:
   - TaxaWithDisagreeingTaxonRelations

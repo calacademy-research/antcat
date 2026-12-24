@@ -20,6 +20,12 @@ module History
       type_attributes[:group_key].present?
     end
 
+    # Where a line of several items stands among the other lines of one protonym: at its earliest item
+    # (the default) or at its latest (`place_group_at: :latest`, Combination in).
+    def place_group_at_latest_item?
+      type_attributes.fetch(:place_group_at, :earliest) == :latest
+    end
+
     def type_name
       type_attributes.fetch(:type_name)
     end

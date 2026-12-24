@@ -3,7 +3,10 @@
 module DatabaseScripts
   class ExtantTaxaInFossilGenera < DatabaseScript
     def results
-      SpeciesGroupTaxon.extant.joins(genus: :protonym).where(protonyms_taxa: { fossil: true })
+      # An obsolete combination records a published placement, which may be in a genus that is now fossil only.
+      SpeciesGroupTaxon.extant.
+        where.not(status: Status::OBSOLETE_COMBINATION).
+        joins(genus: :protonym).where(protonyms_taxa: { fossil: true })
     end
 
     def render
@@ -31,7 +34,8 @@ tags: [taxa, disagreeing-data]
 issue_description: The parent of this taxon is fossil, but this taxon is extant.
 
 description: >
-  *Prionomyrmex macrops* can be ignored.
+  Obsolete combinations are excluded: living species have been placed in genera that are now fossil only
+  (for example *Prionomyrmex macrops*).
 
 related_scripts:
   - ExtantTaxaInFossilGenera

@@ -3,7 +3,8 @@
 module DatabaseScripts
   class ProtonymsWithTaxaWithVeryDifferentEpithets < DatabaseScript
     FALSE_POSITIVES_PROTONYM_IDS = [
-      157656 # "ager agra"
+      157656, # "ager agra"
+      160627 # "afer afra"
     ]
 
     def results

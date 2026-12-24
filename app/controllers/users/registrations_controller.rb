@@ -93,11 +93,13 @@ module Users
 
     protected
 
+      # The account's AntCat author is set by a superadmin on the user's edit page (UsersController), not
+      # here: an account linked to an author is shown as that author (Brian Fisher, 27 Oct 2026).
       def configure_permitted_parameters
         devise_parameter_sanitizer.permit(:sign_up, keys: [:email, :name, :password, :password_confirmation])
         devise_parameter_sanitizer.permit(
           :account_update, keys: [
-            :email, :name, :author_id, :enable_email_notifications, :password, :password_confirmation, :current_password
+            :email, :name, :enable_email_notifications, :password, :password_confirmation, :current_password
           ]
         )
       end
