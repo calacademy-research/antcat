@@ -65,7 +65,8 @@ FAKE
 state() { grep -E "^$1=" "$T/state/last-run" | cut -d= -f2-; }
 ran_container() { grep -q '^docker run ' "$DOCKER_LOG"; }
 no_exec() { ! grep -q '^docker exec ' "$DOCKER_LOG"; }
-run_has() { grep '^docker run ' "$DOCKER_LOG" | grep -q -- "$1"; }
+no_env_file() { ! compgen -G "$T/run/*env*" > /dev/null; }
+run_has() { grep -q -- "$1" < <(grep '^docker run ' "$DOCKER_LOG"); }
 
 setup "plenty of memory: separate container, limit capped at 768 MB, OK" 2000
 "$SCRIPT" > "$T/out" 2>&1; rc=$?
@@ -78,7 +79,7 @@ check "gems from vendor/bundle" run_has "BUNDLE_PATH=vendor/bundle"
 check "rake antweb:export at nice 19" run_has "nice -n 19 bundle exec rake antweb:export\[data/output/antcat.antweb.txt\]"
 check "no docker exec" no_exec
 check "file written with 36391 lines" [ "$(wc -l < "$T/checkout/data/output/antcat.antweb.txt")" = 36391 ]
-check "env file removed" [ -z "$(ls "$T/run" | grep env)" ]
+check "env file removed" no_env_file
 
 setup "limit sized from MemAvailable: 1600 MB available -> 576 MB" 1600
 "$SCRIPT" > "$T/out" 2>&1
