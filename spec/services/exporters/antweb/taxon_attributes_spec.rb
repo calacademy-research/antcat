@@ -331,7 +331,7 @@ describe Exporters::Antweb::TaxonAttributes do
 
         it "gives the subfamily and valid name of the replacement" do
           expect(described_class[taxon][:homonym_replaced_by]).
-            to eq "#{replacement.subfamily.name.name} #{replacement.name.name}"
+            to eq "#{Exporters::Antweb::TaxonomicAttributes[replacement][:subfamily]} #{replacement.name.name}"
         end
       end
 
@@ -342,7 +342,7 @@ describe Exporters::Antweb::TaxonAttributes do
 
         it "follows it to the valid name" do
           expect(described_class[taxon][:homonym_replaced_by]).
-            to eq "#{valid_taxon.subfamily.name.name} #{valid_taxon.name.name}"
+            to eq "#{Exporters::Antweb::TaxonomicAttributes[valid_taxon][:subfamily]} #{valid_taxon.name.name}"
         end
       end
     end

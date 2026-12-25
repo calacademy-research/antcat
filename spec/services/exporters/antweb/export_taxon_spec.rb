@@ -59,7 +59,7 @@ describe Exporters::Antweb::ExportTaxon do
 
       specify do
         taxon_attributes = Exporters::Antweb::TaxonAttributes[taxon]
-        results = described_class[taxon].split("\t")
+        results = described_class[taxon].split("\t", -1)
 
         expect(results[0]).to eq taxon_attributes[:antcat_id].to_s
         expect(results[1]).to eq taxon_attributes[:subfamily].to_s
