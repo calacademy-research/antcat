@@ -61,7 +61,8 @@ jobs:
         run: |
           shellcheck --version
           shellcheck script/deploy script/ci-deploy-staging script/ci-deploy-production spec/script/deploy_test.sh \
-            dockerized_app/antweb-export/antcat-antweb-export spec/dockerized_app/antweb_export_test.sh
+            dockerized_app/antweb-export/antcat-antweb-export spec/dockerized_app/antweb_export_test.sh \
+            dockerized_app/db-offsite/antcat-db-offsite spec/dockerized_app/db_offsite_test.sh
 
       - name: Tests (fake docker, local git repositories)
         run: |
@@ -71,6 +72,9 @@ jobs:
 
       - name: AntWeb export tests (fake docker)
         run: spec/dockerized_app/antweb_export_test.sh
+
+      - name: Off-droplet backup tests (fake docker)
+        run: spec/dockerized_app/db_offsite_test.sh
 
   release-tools:
     name: Release gate (unit tests)
