@@ -41,10 +41,42 @@ describe Exporters::Antweb::TaxonAttributes do
         specify { expect(described_class[taxon][:available]).to eq true }
       end
 
-      context "when taxon is not valid" do
+      # Availability of the name (ICZN), not validity: AntWeb reads this column as "available".
+      context "when taxon is a junior synonym (an available name)" do
         let(:taxon) { create :family, :synonym }
 
+        specify { expect(described_class[taxon][:available]).to eq true }
+      end
+
+      context "when taxon is a junior homonym (an available name)" do
+        let(:taxon) { create :species, :homonym }
+
+        specify { expect(described_class[taxon][:available]).to eq true }
+      end
+
+      context "when taxon is unavailable" do
+        let(:taxon) { create :species, :unavailable }
+
         specify { expect(described_class[taxon][:available]).to eq false }
+      end
+
+      context "when taxon is an unavailable misspelling" do
+        let(:taxon) { create :species, :unavailable_misspelling, current_taxon: create(:species) }
+
+        specify { expect(described_class[taxon][:available]).to eq false }
+      end
+
+      context "when taxon is an obsolete combination of an unavailable name" do
+        let(:unavailable) { create :species, :unavailable }
+        let(:taxon) { create :species, :obsolete_combination, current_taxon: unavailable }
+
+        specify { expect(described_class[taxon][:available]).to eq false }
+      end
+
+      context "when taxon is an obsolete combination of a valid name" do
+        let(:taxon) { create :species, :obsolete_combination, current_taxon: create(:species) }
+
+        specify { expect(described_class[taxon][:available]).to eq true }
       end
     end
 
@@ -71,6 +103,21 @@ describe Exporters::Antweb::TaxonAttributes do
 
         it "exports the terminal valid name, not the intermediate synonym" do
           expect(described_class[taxon][:current_valid_name]).to eq "#{taxon.subfamily.name.name} #{valid_taxon.name.name}"
+        end
+      end
+
+      context "when the valid name is in another subfamily (obsolete combination from an old placement)" do
+        let(:old_subfamily) { create :subfamily }
+        let(:new_subfamily) { create :subfamily }
+        let(:valid_taxon) { create :species, genus: create(:genus, subfamily: new_subfamily, tribe: nil) }
+        let(:taxon) do
+          create :species, :obsolete_combination, current_taxon: valid_taxon,
+            genus: create(:genus, subfamily: old_subfamily, tribe: nil)
+        end
+
+        it "gives the subfamily of the valid name" do
+          expect(described_class[taxon][:current_valid_name]).
+            to eq "#{new_subfamily.name.name} #{valid_taxon.name.name}"
         end
       end
     end
@@ -315,6 +362,26 @@ describe Exporters::Antweb::TaxonAttributes do
         end
 
         specify { expect(described_class[taxon][:current_valid_parent]).to eq senior.name_cache }
+      end
+
+      context 'when taxon is an obsolete combination' do
+        let(:old_genus) { create :genus }
+        let(:new_genus) { create :genus }
+        let(:valid_taxon) { create :species, genus: new_genus }
+        let(:taxon) { create :species, :obsolete_combination, genus: old_genus, current_taxon: valid_taxon }
+
+        it "returns the parent of the valid name" do
+          expect(described_class[taxon][:current_valid_parent]).to eq new_genus.name_cache
+        end
+      end
+
+      context 'when taxon is a junior synonym in another genus' do
+        let(:valid_taxon) { create :species, genus: genus }
+        let(:taxon) { create :species, :synonym, genus: create(:genus), current_taxon: valid_taxon }
+
+        it "returns the parent of the valid name" do
+          expect(described_class[taxon][:current_valid_parent]).to eq genus.name_cache
+        end
       end
     end
   end
