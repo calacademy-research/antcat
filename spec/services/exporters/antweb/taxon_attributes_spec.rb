@@ -106,6 +106,18 @@ describe Exporters::Antweb::TaxonAttributes do
         end
       end
 
+      context "when the current taxon is an infrasubspecies (unavailable quadrinomial)" do
+        let(:infrasubspecies) { create :infrasubspecies, :unavailable }
+        let(:taxon) { create :subspecies, :obsolete_combination, current_taxon: infrasubspecies }
+
+        it "exports it with the subfamily of its genus" do
+          expect(described_class[taxon][:current_valid_name]).
+            to eq "#{Exporters::Antweb::TaxonomicAttributes[infrasubspecies.genus][:subfamily]} " \
+                  "#{infrasubspecies.name.name}"
+          expect(described_class[taxon][:available]).to eq false
+        end
+      end
+
       context "when the valid name is in another subfamily (obsolete combination from an old placement)" do
         let(:old_subfamily) { create :subfamily }
         let(:new_subfamily) { create :subfamily }

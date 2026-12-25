@@ -66,7 +66,14 @@ module Exporters
           # (Formica caespitum, valid name Tetramorium caespitum in Myrmicinae). AntWeb drops a row whose
           # "subfamily valid name" it does not hold.
           valid_taxon = taxon.now_taxon
-          "#{Exporters::Antweb::TaxonomicAttributes[valid_taxon][:subfamily]} #{valid_taxon.name.name}"
+          "#{subfamily_of(valid_taxon)} #{valid_taxon.name.name}"
+        end
+
+        # TaxonomicAttributes has no infrasubspecies rank (an obsolete combination can point to an unavailable
+        # quadrinomial, e.g. Messor galla rufula, 440189); a species-group taxon has its genus's subfamily.
+        def subfamily_of other_taxon
+          ranked_taxon = other_taxon.is_a?(Infrasubspecies) ? other_taxon.genus : other_taxon
+          Exporters::Antweb::TaxonomicAttributes[ranked_taxon][:subfamily]
         end
 
         # Whether the name is available (ICZN), not whether it is valid. An obsolete combination is as available
