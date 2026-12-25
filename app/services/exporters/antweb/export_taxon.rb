@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The AntWeb export (docs/data-flows.md, section 3): one tab-separated line per taxon, with the 24 columns of
+# The AntWeb export (docs/data-flows.md, section 3): one tab-separated line per taxon, with the 25 columns of
 # `HEADER`.
 module Exporters
   module Antweb
@@ -31,7 +31,8 @@ module Exporters
         "country",                  # [20]
         "current valid rank",       # [21]
         "hol id",                   # [22]
-        "current valid parent"      # [23]
+        "current valid parent",     # [23]
+        "homonym replaced by"       # [24]
       ].join("\t")
 
       attr_private_initialize :taxon
@@ -74,7 +75,8 @@ module Exporters
             values[:country],
             values[:current_valid_rank],
             values[:hol_id],
-            values[:current_valid_parent]
+            values[:current_valid_parent],
+            values[:homonym_replaced_by]
           ]
         end
 

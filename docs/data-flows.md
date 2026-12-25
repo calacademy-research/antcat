@@ -53,7 +53,7 @@ editors and helpers ──(web forms)──> MySQL (antcat-db) ──> Solr (ant
 3. `rake antweb:export` (`app/services/exporters/antweb`) writes one line per taxon of every rank but subtribe and
    infrasubspecies: the AntCat id, the ranks above it, author and year, status, availability, the current valid
    name, rank and parent, the original combination, fossil, the taxonomic history (HTML), the reference id, bioregion,
-   country and the Hymenoptera Online id (`ExportTaxon::HEADER` lists the 24 columns). It writes to a temporary file and puts
+   country and the Hymenoptera Online id (`ExportTaxon::HEADER` lists the 25 columns). It writes to a temporary file and puts
    it in place only when complete, so a failed run leaves the previous file.
 4. The file, `antcat.antweb.txt`, is served on port 9090 of antcat-export.
 5. 05:00 Pacific: AntWeb's nightly set 1 fetches it ("WorldAnts" import) and updates its taxon names. AntWeb never

@@ -30,7 +30,8 @@ describe Exporters::Antweb::ExportTaxon do
         "country\t" \
         "current valid rank\t" \
         "hol id\t" \
-        "current valid parent"
+        "current valid parent\t" \
+        "homonym replaced by"
       expect(described_class::HEADER).to eq expected
     end
   end
@@ -83,6 +84,7 @@ describe Exporters::Antweb::ExportTaxon do
         expect(results[21]).to eq taxon_attributes[:current_valid_rank].to_s
         expect(results[22]).to eq taxon_attributes[:hol_id].to_s
         expect(results[23]).to eq taxon_attributes[:current_valid_parent].to_s
+        expect(results[24]).to eq taxon_attributes[:homonym_replaced_by].to_s
       end
     end
   end

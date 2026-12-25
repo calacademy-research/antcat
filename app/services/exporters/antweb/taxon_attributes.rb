@@ -44,7 +44,8 @@ module Exporters
             country:                  taxon.protonym.locality,
             current_valid_rank:       taxon.class.to_s,
             hol_id:                   taxon.hol_id,
-            current_valid_parent:     current_valid_parent&.name&.name || FORMICIDAE
+            current_valid_parent:     current_valid_parent&.name&.name || FORMICIDAE,
+            homonym_replaced_by:      homonym_replaced_by
           }
         end
 
@@ -63,6 +64,17 @@ module Exporters
           return unless taxon.current_taxon
           current_valid_name_name = taxon.now_taxon.name.name
           "#{taxonomic_attributes[:subfamily]} #{current_valid_name_name}"
+        end
+
+        # For a junior homonym: subfamily and valid name of its replacement, followed to the valid taxon. For display
+        # and curation on AntWeb only: specimens filed under the homonym's name may belong to another taxon of the
+        # same name, so AntWeb must not move them by this column (Brian Fisher and AntWeb, 25 Dec 2026).
+        def homonym_replaced_by
+          replacement = taxon.homonym_replaced_by
+          return unless replacement
+
+          valid_replacement = replacement.now_taxon
+          "#{Exporters::Antweb::TaxonomicAttributes[valid_replacement][:subfamily]} #{valid_replacement.name.name}"
         end
 
         def original_combination
