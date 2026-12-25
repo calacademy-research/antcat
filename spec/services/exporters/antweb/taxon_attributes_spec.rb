@@ -92,7 +92,7 @@ describe Exporters::Antweb::TaxonAttributes do
         let(:taxon) { create :genus, :synonym, current_taxon: current_taxon }
 
         it "exports the current valid name of the taxon" do
-          expect(described_class[taxon][:current_valid_name]).to eq "#{taxon.subfamily.name.name} #{current_taxon.name.name}"
+          expect(described_class[taxon][:current_valid_name]).to eq "#{current_taxon.subfamily.name.name} #{current_taxon.name.name}"
         end
       end
 
@@ -102,7 +102,7 @@ describe Exporters::Antweb::TaxonAttributes do
         let(:taxon) { create :genus, :obsolete_combination, current_taxon: synonym }
 
         it "exports the terminal valid name, not the intermediate synonym" do
-          expect(described_class[taxon][:current_valid_name]).to eq "#{taxon.subfamily.name.name} #{valid_taxon.name.name}"
+          expect(described_class[taxon][:current_valid_name]).to eq "#{valid_taxon.subfamily.name.name} #{valid_taxon.name.name}"
         end
       end
 
