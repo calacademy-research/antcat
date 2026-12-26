@@ -396,5 +396,34 @@ describe Exporters::Antweb::TaxonAttributes do
         end
       end
     end
+
+    describe "[24]: `homonym replaced by`" do
+      context "when taxon is not a homonym" do
+        let(:taxon) { create :species }
+
+        specify { expect(described_class[taxon][:homonym_replaced_by]).to eq nil }
+      end
+
+      context "when taxon is a junior homonym" do
+        let(:replacement) { create :species }
+        let(:taxon) { create :species, :homonym, homonym_replaced_by: replacement }
+
+        it "gives the subfamily and valid name of the replacement" do
+          expect(described_class[taxon][:homonym_replaced_by]).
+            to eq "#{Exporters::Antweb::TaxonomicAttributes[replacement][:subfamily]} #{replacement.name.name}"
+        end
+      end
+
+      context "when the replacement name is itself now a junior synonym" do
+        let(:valid_taxon) { create :species }
+        let(:replacement) { create :species, :synonym, current_taxon: valid_taxon }
+        let(:taxon) { create :species, :homonym, homonym_replaced_by: replacement }
+
+        it "follows it to the valid name" do
+          expect(described_class[taxon][:homonym_replaced_by]).
+            to eq "#{Exporters::Antweb::TaxonomicAttributes[valid_taxon][:subfamily]} #{valid_taxon.name.name}"
+        end
+      end
+    end
   end
 end
