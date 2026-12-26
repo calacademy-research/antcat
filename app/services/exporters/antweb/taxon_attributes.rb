@@ -10,6 +10,7 @@ module Exporters
       include Service
 
       FORMICIDAE = 'Formicidae'
+      UNAVAILABLE_STATUSES = [Status::UNAVAILABLE, Status::UNAVAILABLE_MISSPELLING]
 
       attr_private_initialize :taxon
 
@@ -33,7 +34,7 @@ module Exporters
             authors:                  taxon.authorship_reference.key.authors_for_key,
             year:                     taxon.authorship_reference.year,
             status:                   taxon.status,
-            available:                taxon.valid_status?,
+            available:                available_name?,
             current_valid_name:       current_valid_name,
             original_combination:     taxon.original_combination?,
             was_original_combination: original_combination&.name&.name,
@@ -61,8 +62,30 @@ module Exporters
           # Follow the chain to the terminal (valid) taxon: `current_taxon` alone can be a synonym,
           # e.g. for an obsolete combination of a junior synonym.
           return unless taxon.current_taxon
-          current_valid_name_name = taxon.now_taxon.name.name
-          "#{taxonomic_attributes[:subfamily]} #{current_valid_name_name}"
+          # The subfamily of the valid name, not of this name: an old combination can sit in another subfamily
+          # (Formica caespitum, valid name Tetramorium caespitum in Myrmicinae). AntWeb drops a row whose
+          # "subfamily valid name" it does not hold.
+          valid_taxon = taxon.now_taxon
+          "#{subfamily_of(valid_taxon)} #{valid_taxon.name.name}"
+        end
+
+        # TaxonomicAttributes has no infrasubspecies rank (an obsolete combination can point to an unavailable
+        # quadrinomial, e.g. Messor galla rufula, 440189); a species-group taxon has its genus's subfamily.
+        def subfamily_of other_taxon
+          ranked_taxon = other_taxon.is_a?(Infrasubspecies) ? other_taxon.genus : other_taxon
+          Exporters::Antweb::TaxonomicAttributes[ranked_taxon][:subfamily]
+        end
+
+        # Whether the name is available (ICZN), not whether it is valid. An obsolete combination is as available
+        # as the name it is a combination of.
+        def available_name?
+          name_taxon = taxon
+          seen_ids = Set[taxon.id]
+          while name_taxon.status == Status::OBSOLETE_COMBINATION &&
+              (next_taxon = name_taxon.current_taxon) && seen_ids.add?(next_taxon.id)
+            name_taxon = next_taxon
+          end
+          !name_taxon.status.in?(UNAVAILABLE_STATUSES)
         end
 
         def original_combination
@@ -82,10 +105,12 @@ module Exporters
           end
         end
 
+        # The parent of the valid name (of this name when it has no current taxon: valid, homonym, unavailable...).
         def current_valid_parent
-          return unless taxon.parent
+          source = taxon.current_taxon ? taxon.now_taxon : taxon
+          return unless source.parent
 
-          parent = taxon.parent.is_a?(Subgenus) ? taxon.parent.parent : taxon.parent
+          parent = source.parent.is_a?(Subgenus) ? source.parent.parent : source.parent
           parent.current_taxon || parent
         end
     end
