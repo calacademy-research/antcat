@@ -1,0 +1,3 @@
+# /etc/cron.d/antcat-db-prune -- delete manual database dumps older than 3 days (see /usr/local/sbin/antcat-db-prune).
+# 04:00 local time, after the 02:45 copy to S3. Source: antcat repository, dockerized_app/db-prune/.
+0 4 * * * root /usr/local/sbin/antcat-db-prune > /dev/null 2>&1
