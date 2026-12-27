@@ -85,6 +85,12 @@ export FAKE_FREE=3999
 run
 check "disk" mail_has "PROBLEM  Disk: 3999 MB free, under 4000"
 
+setup "the disk cannot be read" $TUESDAY
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/df"
+run
+check "exit 1" rc_is 1
+check "is a problem, not OK" mail_has "PROBLEM  Disk: unknown MB free"
+
 setup "--print sends nothing" $MONDAY
 export FAKE_FREE=10
 run --print

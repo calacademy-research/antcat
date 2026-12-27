@@ -56,15 +56,14 @@ job "AntWeb export (00:45)" "$STATE/antcat-antweb-export/last-run" start
 DUMP=$DUMPS/antcat-$TODAY.sql.gz
 if [ ! -f "$DUMP" ]; then
   bad "Database dump (02:15): no $DUMP"
-elif [ "$(stat -c %s "$DUMP")" -lt "$MIN_BYTES" ]; then
-  bad "Database dump (02:15): only $(stat -c %s "$DUMP") bytes"
 else
-  good "Database dump (02:15)"
+  SIZE=$(stat -c %s "$DUMP")
+  if [ "${SIZE:-0}" -ge "$MIN_BYTES" ]; then good "Database dump (02:15)"; else bad "Database dump (02:15): only ${SIZE:-unknown} bytes"; fi
 fi
 job "Copy of the dump to S3 (02:45)" "$STATE/antcat-db-offsite/last-run" date
 job "Deleting old manual dumps (04:00)" "$STATE/antcat-db-prune/last-run" date
 FREE=$(df --output=avail -BM / | tail -n 1 | tr -dc 0-9)
-if [ "$FREE" -lt "$MIN_FREE_MB" ]; then bad "Disk: $FREE MB free, under $MIN_FREE_MB"; else good "Disk: $FREE MB free"; fi
+if [ "${FREE:-0}" -ge "$MIN_FREE_MB" ]; then good "Disk: $FREE MB free"; else bad "Disk: ${FREE:-unknown} MB free, under $MIN_FREE_MB"; fi
 
 SUBJECT="AntCat nightly jobs $TODAY: all well"
 [ "$PROBLEMS" = 0 ] || SUBJECT="AntCat nightly jobs $TODAY: $PROBLEMS PROBLEM(S)"
