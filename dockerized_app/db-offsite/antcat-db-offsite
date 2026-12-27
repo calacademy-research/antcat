@@ -1,0 +1,66 @@
+#!/bin/bash
+# antcat-db-offsite -- copies the night's database dump from antcat-prod to Amazon S3, off the droplet.
+#
+# Installed at /usr/local/sbin/antcat-db-offsite (root 755); source in the antcat repository,
+# dockerized_app/db-offsite/. Cron: /etc/cron.d/antcat-db-offsite (02:45, 30 minutes after the
+# 02:15 dump). Plan and decisions: project document claude/BACKUP_PLAN.md (Brian Fisher, 25 Dec 2026).
+#
+# What it does:
+#   takes today's dump /var/backups/antcat-db/antcat-YYYY-MM-DD.sql.gz (or the file named as the
+#   first argument), checks it (present, at least MIN_BYTES, gzip test), and uploads it with the
+#   amazon/aws-cli image to s3://antcat-db-backups/daily/<name>; on the 1st of the month also to
+#   monthly/<name>. The bucket locks every object for 35 days (Object Lock) and removes daily/ after
+#   36 days and monthly/ after 400 (lifecycle). The key (profile antcat-backup in /root/.aws, mounted
+#   read-only) may only add objects: it cannot list, read or delete them.
+#
+# Output: syslog tag antcat-db-offsite (journalctl -t antcat-db-offsite), and
+#         /var/lib/antcat-db-offsite/last-run (key=value: result, date, file, bytes, md5, monthly).
+# Exit:   0 = uploaded; 1 = anything else (one ERROR line says why; nothing is retried).
+# Test hooks: DB_OFFSITE_* variables move the paths, used only by spec/dockerized_app/db_offsite_test.sh.
+set -uo pipefail
+
+TAG=antcat-db-offsite
+DUMPS=${DB_OFFSITE_DUMPS:-/var/backups/antcat-db}
+STATE_DIR=${DB_OFFSITE_STATE_DIR:-/var/lib/antcat-db-offsite}
+AWS_DIR=${DB_OFFSITE_AWS_DIR:-/root/.aws}
+TODAY=${DB_OFFSITE_TODAY:-$(date +%F)}
+BUCKET=antcat-db-backups
+PROFILE=antcat-backup
+IMAGE=amazon/aws-cli:latest
+MIN_BYTES=50000000   # dumps are about 115 MB (Dec 2026); a much smaller file is broken
+
+NAME=${1:-antcat-$TODAY.sql.gz}
+FILE=$DUMPS/$NAME
+
+log() { logger -t "$TAG" -- "$*"; echo "$*"; }
+
+record() { # record RESULT [bytes md5 monthly]
+  mkdir -p "$STATE_DIR"
+  printf 'result=%s\ndate=%s\nfile=%s\nbytes=%s\nmd5=%s\nmonthly=%s\n' \
+    "$1" "$(date '+%F %T %Z')" "$NAME" "${2:-}" "${3:-}" "${4:-no}" > "$STATE_DIR/last-run"
+}
+
+fail() { log "ERROR: $*"; record ERROR; exit 1; }
+
+[ -f "$FILE" ] || fail "no dump $FILE"
+[ -f "$AWS_DIR/credentials" ] || fail "no $AWS_DIR/credentials"
+BYTES=$(stat -c %s "$FILE")
+[ "$BYTES" -ge "$MIN_BYTES" ] || fail "$NAME is $BYTES bytes, under $MIN_BYTES"
+gzip -t "$FILE" 2> /dev/null || fail "$NAME fails gzip -t"
+MD5=$(md5sum "$FILE" | cut -d' ' -f1)
+
+upload() { # upload PREFIX
+  nice -n 19 docker run --rm -v "$AWS_DIR:/root/.aws:ro" -v "$DUMPS:/d:ro" "$IMAGE" \
+    --profile "$PROFILE" s3 cp "/d/$NAME" "s3://$BUCKET/$1/$NAME" \
+    --checksum-algorithm SHA256 --metadata "md5=$MD5" --only-show-errors
+}
+
+upload daily || fail "upload of $NAME to daily/ failed"
+MONTHLY=no
+if [ "${TODAY:8:2}" = "01" ]; then
+  upload monthly || fail "upload of $NAME to monthly/ failed (daily/ copy is done)"
+  MONTHLY=yes
+fi
+
+record OK "$BYTES" "$MD5" "$MONTHLY"
+log "OK: $NAME, $BYTES bytes, md5 $MD5, monthly=$MONTHLY"
