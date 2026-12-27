@@ -424,6 +424,18 @@ describe Exporters::Antweb::TaxonAttributes do
             to eq "#{Exporters::Antweb::TaxonomicAttributes[valid_taxon][:subfamily]} #{valid_taxon.name.name}"
         end
       end
+
+      context "when the replacement name now belongs to an infrasubspecies" do
+        let(:infrasubspecies) { create :infrasubspecies, :unavailable }
+        let(:replacement) { create :subspecies, :obsolete_combination, current_taxon: infrasubspecies }
+        let(:taxon) { create :species, :homonym, homonym_replaced_by: replacement }
+
+        it "exports it with the subfamily of its genus (one bad row would stop the whole export)" do
+          expect(described_class[taxon][:homonym_replaced_by]).
+            to eq "#{Exporters::Antweb::TaxonomicAttributes[infrasubspecies.genus][:subfamily]} " \
+                  "#{infrasubspecies.name.name}"
+        end
+      end
     end
   end
 end

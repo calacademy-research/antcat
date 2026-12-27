@@ -97,7 +97,7 @@ module Exporters
           return unless replacement
 
           valid_replacement = replacement.now_taxon
-          "#{Exporters::Antweb::TaxonomicAttributes[valid_replacement][:subfamily]} #{valid_replacement.name.name}"
+          "#{subfamily_of(valid_replacement)} #{valid_replacement.name.name}"
         end
 
         def original_combination
