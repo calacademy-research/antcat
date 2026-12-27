@@ -1,0 +1,97 @@
+#!/bin/bash
+# antcat-nightly-check -- emails Brian when one of antcat-prod's nightly jobs did not end well.
+#
+# Installed at /usr/local/sbin/antcat-nightly-check (root 755); source in the antcat repository,
+# dockerized_app/nightly-check/. Cron: /etc/cron.d/antcat-nightly-check (05:30, after all the jobs).
+#
+# What it checks (each must be of today):
+#   00:45 AntWeb export            /var/lib/antcat-antweb-export/last-run   result=OK
+#   02:15 database dump            /var/backups/antcat-db/antcat-YYYY-MM-DD.sql.gz, at least MIN_BYTES
+#   02:45 copy of the dump to S3   /var/lib/antcat-db-offsite/last-run      result=OK
+#   04:00 delete old manual dumps  /var/lib/antcat-db-prune/last-run        result=OK
+#   disk: at least MIN_FREE_MB free
+# A problem is emailed the same morning. On Mondays an email comes also when all is well, so that
+# a missing Monday email shows that this check itself has stopped.
+# The email goes out through the AntCat app (container antcat-app), which holds the mail settings.
+#
+# Usage:  antcat-nightly-check           checks, emails if there is a problem (Mondays: always)
+#         antcat-nightly-check --print   checks and prints; sends nothing
+#         antcat-nightly-check --test    checks and sends the email whatever the result
+# Output: syslog tag antcat-nightly-check (journalctl -t antcat-nightly-check).
+# Exit:   0 = all well; 1 = a problem was found; 2 = the email could not be sent.
+# Test hooks: NIGHTLY_CHECK_* variables, used only by spec/dockerized_app/nightly_check_test.sh.
+set -uo pipefail
+
+TAG=antcat-nightly-check
+MAIL_TO=bfisher@calacademy.org
+STATE=${NIGHTLY_CHECK_STATE:-/var/lib}
+DUMPS=${NIGHTLY_CHECK_DUMPS:-/var/backups/antcat-db}
+TODAY=${NIGHTLY_CHECK_TODAY:-$(date +%F)}
+MIN_BYTES=50000000
+MIN_FREE_MB=4000   # a PDF upload needs 3 GB free plus its own size
+
+MODE=${1:-}
+case "$MODE" in "" | --print | --test) ;; *) echo "usage: $0 [--print|--test]"; exit 1 ;; esac
+
+PROBLEMS=0
+REPORT=""
+good() { REPORT+="OK       $1"$'\n'; }
+bad() { REPORT+="PROBLEM  $1"$'\n'; PROBLEMS=$((PROBLEMS + 1)); }
+
+job() { # job NAME FILE DATE_KEY
+  local result day
+  if [ ! -f "$2" ]; then bad "$1: no record ($2)"; return; fi
+  result=$(sed -n 's/^result=//p' "$2")
+  day=$(sed -n "s/^$3=//p" "$2" | cut -c1-10)
+  if [ "$day" != "$TODAY" ]; then
+    bad "$1: did not run today, last run ${day:-unknown}"
+  elif [ "$result" != OK ]; then
+    bad "$1: ${result:-no result} $(sed -n 's/^detail=//p' "$2")"
+  else
+    good "$1"
+  fi
+}
+
+job "AntWeb export (00:45)" "$STATE/antcat-antweb-export/last-run" start
+DUMP=$DUMPS/antcat-$TODAY.sql.gz
+if [ ! -f "$DUMP" ]; then
+  bad "Database dump (02:15): no $DUMP"
+else
+  SIZE=$(stat -c %s "$DUMP")
+  if [ "${SIZE:-0}" -ge "$MIN_BYTES" ]; then good "Database dump (02:15)"; else bad "Database dump (02:15): only ${SIZE:-unknown} bytes"; fi
+fi
+job "Copy of the dump to S3 (02:45)" "$STATE/antcat-db-offsite/last-run" date
+job "Deleting old manual dumps (04:00)" "$STATE/antcat-db-prune/last-run" date
+FREE=$(df --output=avail -BM / | tail -n 1 | tr -dc 0-9)
+if [ "${FREE:-0}" -ge "$MIN_FREE_MB" ]; then good "Disk: $FREE MB free"; else bad "Disk: ${FREE:-unknown} MB free, under $MIN_FREE_MB"; fi
+
+SUBJECT="AntCat nightly jobs $TODAY: all well"
+[ "$PROBLEMS" = 0 ] || SUBJECT="AntCat nightly jobs $TODAY: $PROBLEMS PROBLEM(S)"
+BODY="$REPORT
+Sent by antcat-nightly-check on antcat-prod at 05:30. It writes when a job has a problem, and every Monday.
+For help, paste this email into the chat AntCat: Operations."
+
+echo "$SUBJECT"
+printf '%s' "$REPORT"
+STATUS=0
+[ "$PROBLEMS" = 0 ] || STATUS=1
+[ "$MODE" != --print ] || exit "$STATUS"
+logger -t "$TAG" -- "$SUBJECT"
+if [ "$STATUS" = 0 ] && [ "$MODE" != --test ] && [ "$(date -d "$TODAY" +%u)" != 1 ]; then exit 0; fi
+
+# The runner reads the text from standard input, so nothing in it is taken as code.
+# shellcheck disable=SC2016
+RUNNER='ActiveRecord::Base.logger = nil
+subject, body = $stdin.read.split("\n", 2)
+ActionMailer::Base.mail(from: ApplicationMailer.default[:from], to: ENV.fetch("CHECK_TO"),
+                        subject: subject, body: body, content_type: "text/plain").deliver_now'
+if printf '%s\n%s\n' "$SUBJECT" "$BODY" | timeout 300 docker exec -i -u antcat -w /app -e RAILS_ENV=production \
+  -e CHECK_TO="$MAIL_TO" antcat-app bundle exec rails runner "$RUNNER" > /dev/null; then
+  logger -t "$TAG" -- "emailed $MAIL_TO"
+  echo "emailed $MAIL_TO"
+else
+  logger -t "$TAG" -p user.err -- "ERROR: the email could not be sent"
+  echo "ERROR: the email could not be sent"
+  exit 2
+fi
+exit "$STATUS"
