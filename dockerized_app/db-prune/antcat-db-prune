@@ -1,0 +1,72 @@
+#!/bin/bash
+# antcat-db-prune -- deletes manual database dumps older than 3 days on antcat-prod.
+#
+# Installed at /usr/local/sbin/antcat-db-prune (root 755); source in the antcat repository,
+# dockerized_app/db-prune/. Cron: /etc/cron.d/antcat-db-prune (04:00). Decided by Brian Fisher, 27 Dec 2026:
+# every scripted write leaves a dump of about 117 MB, 39 of them had filled the disk to 84%.
+#
+# What it deletes: regular files directly in /var/backups/antcat-db named antcat-manual-pre-*.sql.gz, last
+#   written more than KEEP_DAYS days (of 24 hours) ago. Nothing else: the nightly dumps (antcat-YYYY-MM-DD.sql.gz)
+#   have their own limit in the dump script.
+# What it keeps, whatever the age: a dump with a file of the same name plus ".keep" beside it.
+# When it deletes nothing: the hold file is not empty (a write is running), or last night's copy to S3 did not
+#   end well (/var/lib/antcat-db-offsite/last-run is not result=OK with today's date).
+#
+# Usage:  antcat-db-prune            deletes
+#         antcat-db-prune --dry-run  only says what it would delete
+# Output: syslog tag antcat-db-prune (journalctl -t antcat-db-prune), and /var/lib/antcat-db-prune/last-run
+#         (key=value: result, date, deleted, left, detail). A dry run writes neither.
+# Exit:   0 = OK or SKIPPED; 1 = ERROR.
+# Test hooks: DB_PRUNE_* variables move the paths, used only by spec/dockerized_app/db_prune_test.sh.
+set -uo pipefail
+shopt -s nullglob
+
+TAG=antcat-db-prune
+DUMPS=${DB_PRUNE_DUMPS:-/var/backups/antcat-db}
+STATE_DIR=${DB_PRUNE_STATE_DIR:-/var/lib/antcat-db-prune}
+HOLD=${DB_PRUNE_HOLD:-/root/antcat-prod-hold}
+OFFSITE=${DB_PRUNE_OFFSITE:-/var/lib/antcat-db-offsite/last-run}
+KEEP_DAYS=3
+
+DRY=no
+case "${1:-}" in
+  "") ;;
+  --dry-run) DRY=yes ;;
+  *) echo "usage: $0 [--dry-run]"; exit 1 ;;
+esac
+
+log() { [ "$DRY" = yes ] || logger -t "$TAG" -- "$*"; echo "$*"; }
+
+DELETED=0
+finish() { # finish RESULT DETAIL
+  local left=("$DUMPS"/antcat-manual-pre-*.sql.gz)
+  log "$1: $2; ${#left[@]} manual dumps left"
+  if [ "$DRY" = no ]; then
+    mkdir -p "$STATE_DIR"
+    printf 'result=%s\ndate=%s\ndeleted=%s\nleft=%s\ndetail=%s\n' \
+      "$1" "$(date '+%F %T %Z')" "$DELETED" "${#left[@]}" "$2" > "$STATE_DIR/last-run"
+  fi
+  if [ "$1" = ERROR ]; then exit 1; fi
+  exit 0
+}
+
+[ -d "$DUMPS" ] || finish ERROR "no folder $DUMPS"
+[ ! -s "$HOLD" ] || finish SKIPPED "a write holds production: $(head -n 1 "$HOLD")"
+if ! grep -qx 'result=OK' "$OFFSITE" 2> /dev/null || ! grep -q "^date=$(date +%F) " "$OFFSITE"; then
+  finish SKIPPED "no good S3 copy from last night"
+fi
+
+LIMIT=$(($(date +%s) - KEEP_DAYS * 86400))
+for file in "$DUMPS"/antcat-manual-pre-*.sql.gz; do
+  name=$(basename "$file")
+  if [ ! -f "$file" ] || [ -L "$file" ]; then continue; fi
+  [ "$(stat -c %Y "$file")" -lt "$LIMIT" ] || continue
+  if [ -e "$file.keep" ]; then log "kept, marked .keep: $name"; continue; fi
+  if [ "$DRY" = yes ]; then log "would delete $name"; continue; fi
+  rm -- "$file" || finish ERROR "could not delete $name"
+  DELETED=$((DELETED + 1))
+  log "deleted $name"
+done
+
+if [ "$DRY" = yes ]; then finish OK "dry run, nothing deleted"; fi
+finish OK "$DELETED deleted"
