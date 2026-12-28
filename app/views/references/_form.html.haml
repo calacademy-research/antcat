@@ -146,6 +146,12 @@
                 Source URL (legacy)
               =document_form.url_field :url, pattern: "https?://.+", title: "Must start with http:// or https://"
 
+          -# Links to other sites are always free, so the choice is only for files stored by AntCat.
+          -unless document_form.object.url?
+            .mb-4
+              =document_form.label :access, "Who can open the uploaded PDF"
+              =document_form.select :access, ReferenceDocument::ACCESS_LABELS.invert
+
           .mb-4
             =succeed ":" do
               %code reference_documents.id

@@ -11,6 +11,7 @@ describe ReferenceDocument do
 
   describe 'validations' do
     it { is_expected.to validate_absence_of(:url).on(:create) }
+    it { is_expected.to validate_inclusion_of(:access).in_array(%w[by_age always_free always_sign_in]) }
 
     describe '`url` format (on update)' do
       let(:document) { create :reference_document, :with_reference, :with_deprecated_url }
@@ -70,6 +71,31 @@ describe ReferenceDocument do
 
   describe 'callbacks' do
     it { is_expected.to strip_attributes(:url) }
+  end
+
+  describe "#free_for_everyone?" do
+    let(:this_year) { Date.current.year }
+
+    def document_of_year year, **attributes
+      described_class.create!(reference: create(:any_reference, year: year), file_file_name: 'a.pdf', **attributes)
+    end
+
+    it "goes by the age of the publication unless the document says otherwise" do
+      expect(document_of_year(this_year - 71).free_for_everyone?).to eq true
+      expect(document_of_year(this_year - 70).free_for_everyone?).to eq true
+      expect(document_of_year(this_year - 69).free_for_everyone?).to eq false
+    end
+
+    it "can be always free or always sign-in, whatever the age" do
+      expect(document_of_year(this_year, access: 'always_free').free_for_everyone?).to eq true
+      expect(document_of_year(this_year - 150, access: 'always_sign_in').free_for_everyone?).to eq false
+    end
+
+    it "is always true for links to other sites" do
+      document = create :reference_document, :with_reference, :with_deprecated_url
+      document.update!(access: 'always_sign_in')
+      expect(document.free_for_everyone?).to eq true
+    end
   end
 
   describe "#routed_url" do

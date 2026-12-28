@@ -27,7 +27,7 @@ class ReferenceForm
     :title,
     :year,
     :year_suffix,
-    { document_attributes: [:id, :file, :url] }
+    { document_attributes: [:id, :file, :url, :access] }
   ]
 
   attr_private_initialize :reference, :params, [{ ignore_duplicates: false }]

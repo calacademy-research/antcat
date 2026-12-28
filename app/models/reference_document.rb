@@ -10,8 +10,21 @@ class ReferenceDocument < ApplicationRecord
   # Legacy source URLs must be plain web links.
   HTTP_URL_REGEX = %r{\Ahttps?://[^\s<>"]+\z}i
 
+  # Who may open a file stored by AntCat (Brian Fisher, 2026-12-27). Not yet enforced: `References::DownloadsController`
+  # checks it only after the list of open-licence PDFs has been loaded.
+  ACCESS_BY_AGE = 'by_age'
+  ACCESS_ALWAYS_FREE = 'always_free'
+  ACCESS_ALWAYS_SIGN_IN = 'always_sign_in'
+  FREE_AFTER_YEARS = 70
+  ACCESS_LABELS = {
+    ACCESS_BY_AGE => "By age (free #{FREE_AFTER_YEARS} years after publication, sign-in before)",
+    ACCESS_ALWAYS_FREE => "Always free (open licence)",
+    ACCESS_ALWAYS_SIGN_IN => "Always sign-in"
+  }.freeze
+
   belongs_to :reference
 
+  validates :access, inclusion: { in: ACCESS_LABELS.keys }
   validates :url, absence: true, on: :create
   validates :url, format: { with: HTTP_URL_REGEX, message: "must start with http:// or https://" }, allow_blank: true
   validate :ensure_file_or_url_present
@@ -42,6 +55,17 @@ class ReferenceDocument < ApplicationRecord
     @file = new_file
     self.file_file_name = transliterated_file_name(original_file_name_of(new_file))
     file_file_name_will_change! # Make sure that re-uploading a file with the same name is saved and uploaded.
+  end
+
+  # Links to other sites (`url`) are always free; the file is not ours to protect.
+  def free_for_everyone?
+    return true unless hosted_on_s3?
+
+    case access
+    when ACCESS_ALWAYS_FREE then true
+    when ACCESS_ALWAYS_SIGN_IN then false
+    else reference.year <= Date.current.year - FREE_AFTER_YEARS
+    end
   end
 
   # Legacy URLs that are not http(s) (existing data from before the validation) are never returned.

@@ -143,7 +143,8 @@ Publisher name and place, for book references. History: yes.
 ### `reference_documents`
 
 The PDF of a reference: an uploaded file (`file_file_name`; the file is on Amazon S3 under `<id>/<file name>`) or
-a link to it (`url`). History: yes.
+a link to it (`url`). `access` says who may open an uploaded file: `by_age` (free 70 years after publication),
+`always_free` or `always_sign_in`. History: yes.
 
 ## Editing record
 

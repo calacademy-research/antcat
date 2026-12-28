@@ -47,7 +47,7 @@ class Reference < ApplicationRecord
   scope :order_by_suffixed_year, -> { order(:year, :year_suffix) }
   scope :unreviewed, -> { where.not(review_state: REVIEW_STATE_REVIEWED) }
 
-  accepts_nested_attributes_for :document, reject_if: proc { |attrs| attrs['file'].blank? && attrs['url'].blank? }
+  accepts_nested_attributes_for :document, reject_if: :reject_document_attributes?
   has_paper_trail ignore: IGNORE_PAPER_TRAIL_COLUMNS
   strip_attributes only: [
     :public_notes, :editor_notes, :taxonomic_notes, :title, :date, :stated_year, :year_suffix,
@@ -132,6 +132,12 @@ class Reference < ApplicationRecord
   end
 
   private
+
+    # An empty document section of the form creates no document; `access` alone changes only an existing one.
+    def reject_document_attributes? attrs
+      return false if attrs['file'].present? || attrs['url'].present?
+      attrs['id'].blank? || attrs['access'].blank?
+    end
 
     def ensure_bolton_key_unique
       return unless bolton_key
