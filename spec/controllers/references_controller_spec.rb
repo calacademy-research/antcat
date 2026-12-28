@@ -140,14 +140,14 @@ describe ReferencesController do
     it 'can be changed without uploading the file again' do
       document = create :reference_document, :with_file, reference: reference
 
-      expect { update_document_attributes(id: document.id, access: 'always_free') }.
+      expect { update_document_attributes(id: document.id, file: '', access: 'always_free') }.
         to change { document.reload.access }.from('by_age').to('always_free')
       expect(document.file_file_name).to eq 'test_pdf.pdf'
       expect(s3_requests(:put_object).size).to eq 1 # Only the factory's upload.
     end
 
     it 'creates no document when the reference has no PDF' do
-      expect { update_document_attributes(access: 'by_age') }.not_to change { ReferenceDocument.count }
+      expect { update_document_attributes(file: '', access: 'by_age') }.not_to change { ReferenceDocument.count }
       expect(response).to redirect_to reference_path(reference)
     end
   end

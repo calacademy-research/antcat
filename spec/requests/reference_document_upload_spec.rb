@@ -41,6 +41,23 @@ describe "Reference document uploads (multipart requests)" do
     expect(location.path).to eq "/antcat_test/#{document.id}/test_pdf.pdf"
   end
 
+  describe 'the choice of who can open the PDF on the reference form' do
+    let!(:reference) { create :article_reference, :with_author_name }
+
+    it 'is there for an uploaded file' do
+      create :reference_document, :with_file, reference: reference
+      get edit_reference_path(reference)
+      expect(response.body).to include 'reference[document_attributes][access]'
+    end
+
+    it 'is not there for a link to another site (always free)' do
+      create :reference_document, :with_deprecated_url, reference: reference
+      get edit_reference_path(reference)
+      expect(response.body).to include 'reference[document_attributes][url]'
+      expect(response.body).not_to include 'reference[document_attributes][access]'
+    end
+  end
+
   describe 'pages with documents when S3 is not configured' do
     let!(:reference) { create :article_reference, :with_author_name }
     let!(:document) { ReferenceDocument.create!(reference: reference, file_file_name: 'test_pdf.pdf') }

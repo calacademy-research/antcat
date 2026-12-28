@@ -20,7 +20,7 @@ class ReferenceDocument < ApplicationRecord
     ACCESS_BY_AGE => "By age (free #{FREE_AFTER_YEARS} years after publication, sign-in before)",
     ACCESS_ALWAYS_FREE => "Always free (open licence)",
     ACCESS_ALWAYS_SIGN_IN => "Always sign-in"
-  }
+  }.freeze
 
   belongs_to :reference
 
