@@ -27,6 +27,7 @@ describe Api::V1::ReferenceDocumentsController, as: :visitor do
             "reference_id" => reference_document.reference.id,
             "file_file_name" => reference_document.file_file_name,
             "url" => reference_document.url,
+            "access" => "by_age",
 
             "created_at" => reference_document.created_at.as_json,
             "updated_at" => reference_document.updated_at.as_json

@@ -147,6 +147,10 @@
               =document_form.url_field :url, pattern: "https?://.+", title: "Must start with http:// or https://"
 
           .mb-4
+            =document_form.label :access, "Who can open the PDF"
+            =document_form.select :access, ReferenceDocument::ACCESS_LABELS.invert
+
+          .mb-4
             =succeed ":" do
               %code reference_documents.id
             =document_form.object.id || '(none)'

@@ -118,6 +118,40 @@ describe ReferencesController do
     end
   end
 
+  describe "who can open the PDF (`access`)", as: :helper do
+    let!(:reference) { create :article_reference, :with_author_name }
+    let(:base_params) do
+      {
+        title: reference.title,
+        author_names_string: reference.author_names_string,
+        journal_name: reference.journal.name,
+        pagination: reference.pagination
+      }
+    end
+
+    def update_document_attributes document_attributes
+      put :update, params: {
+        reference_type: reference.type,
+        id: reference.id,
+        reference: base_params.merge(document_attributes: document_attributes)
+      }
+    end
+
+    it 'can be changed without uploading the file again' do
+      document = create :reference_document, :with_file, reference: reference
+
+      expect { update_document_attributes(id: document.id, access: 'always_free') }.
+        to change { document.reload.access }.from('by_age').to('always_free')
+      expect(document.file_file_name).to eq 'test_pdf.pdf'
+      expect(s3_requests(:put_object).size).to eq 1 # Only the factory's upload.
+    end
+
+    it 'creates no document when the reference has no PDF' do
+      expect { update_document_attributes(access: 'by_age') }.not_to change { ReferenceDocument.count }
+      expect(response).to redirect_to reference_path(reference)
+    end
+  end
+
   describe "PUT update with a document", as: :helper do
     let!(:reference) { create :article_reference, :with_author_name }
     let(:base_params) do
