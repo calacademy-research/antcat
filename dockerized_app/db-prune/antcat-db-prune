@@ -1,14 +1,16 @@
 #!/bin/bash
-# antcat-db-prune -- deletes manual database dumps older than 3 days on antcat-prod.
+# antcat-db-prune -- on antcat-prod, keeps the 10 newest manual database dumps, and none older than 3 days.
 #
 # Installed at /usr/local/sbin/antcat-db-prune (root 755); source in the antcat repository,
 # dockerized_app/db-prune/. Cron: /etc/cron.d/antcat-db-prune (04:00). Decided by Brian Fisher, 27 Dec 2026:
-# every scripted write leaves a dump of about 117 MB, 39 of them had filled the disk to 84%.
+# every scripted write leaves a dump of about 117 MB, 39 of them had filled the disk to 84%. The limit of 10 was
+# added on 30 Dec 2026 (Brian Fisher): two busy days had left 37 dumps younger than 3 days.
 #
 # What it deletes: regular files directly in /var/backups/antcat-db named antcat-manual-pre-*.sql.gz, last
-#   written more than KEEP_DAYS days (of 24 hours) ago. Nothing else: the nightly dumps (antcat-YYYY-MM-DD.sql.gz)
+#   written more than KEEP_DAYS days (of 24 hours) ago, and of the younger ones all but the KEEP_NEWEST newest.
+#   Nothing else: the nightly dumps (antcat-YYYY-MM-DD.sql.gz)
 #   have their own limit in the dump script.
-# What it keeps, whatever the age: a dump with a file of the same name plus ".keep" beside it.
+# What it keeps, whatever the age: a dump with a file of the same name plus ".keep" beside it (not counted in the 10).
 # When it deletes nothing: the hold file is not empty (a write is running), or last night's copy to S3 did not
 #   end well (/var/lib/antcat-db-offsite/last-run is not result=OK with today's date).
 #
@@ -27,6 +29,7 @@ STATE_DIR=${DB_PRUNE_STATE_DIR:-/var/lib/antcat-db-prune}
 HOLD=${DB_PRUNE_HOLD:-/root/antcat-prod-hold}
 OFFSITE=${DB_PRUNE_OFFSITE:-/var/lib/antcat-db-offsite/last-run}
 KEEP_DAYS=3
+KEEP_NEWEST=10
 
 DRY=no
 case "${1:-}" in
@@ -56,17 +59,28 @@ if ! grep -qx 'result=OK' "$OFFSITE" 2> /dev/null || ! grep -q "^date=$(date +%F
   finish SKIPPED "no good S3 copy from last night"
 fi
 
-LIMIT=$(($(date +%s) - KEEP_DAYS * 86400))
+CANDIDATES=()
 for file in "$DUMPS"/antcat-manual-pre-*.sql.gz; do
-  name=$(basename "$file")
   if [ ! -f "$file" ] || [ -L "$file" ]; then continue; fi
-  [ "$(stat -c %Y "$file")" -lt "$LIMIT" ] || continue
-  if [ -e "$file.keep" ]; then log "kept, marked .keep: $name"; continue; fi
-  if [ "$DRY" = yes ]; then log "would delete $name"; continue; fi
-  rm -- "$file" || finish ERROR "could not delete $name"
-  DELETED=$((DELETED + 1))
-  log "deleted $name"
+  if [ -e "$file.keep" ]; then log "kept, marked .keep: $(basename "$file")"; continue; fi
+  CANDIDATES+=("$file")
 done
+
+# Newest first: a dump goes when it is too old, or when KEEP_NEWEST newer ones are already kept.
+LIMIT=$(($(date +%s) - KEEP_DAYS * 86400))
+KEPT=0
+if [ "${#CANDIDATES[@]}" -gt 0 ]; then
+  RANKED=$(stat --printf '%Y\t%n\n' -- "${CANDIDATES[@]}" | sort -k1,1nr) || finish ERROR "could not read the dates of the dumps"
+  while IFS=$'\t' read -r written file; do
+    name=$(basename "$file")
+    if [ "$written" -ge "$LIMIT" ] && [ "$KEPT" -lt "$KEEP_NEWEST" ]; then KEPT=$((KEPT + 1)); continue; fi
+    if [ "$written" -lt "$LIMIT" ]; then why="older than $KEEP_DAYS days"; else why="not among the $KEEP_NEWEST newest"; fi
+    if [ "$DRY" = yes ]; then log "would delete $name ($why)"; continue; fi
+    rm -- "$file" || finish ERROR "could not delete $name"
+    DELETED=$((DELETED + 1))
+    log "deleted $name ($why)"
+  done <<< "$RANKED"
+fi
 
 if [ "$DRY" = yes ]; then finish OK "dry run, nothing deleted"; fi
 finish OK "$DELETED deleted"
