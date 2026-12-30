@@ -397,6 +397,17 @@ describe Exporters::Antweb::TaxonAttributes do
       end
     end
 
+    describe "[25]: `status act html`" do
+      let(:taxon) { create :species }
+
+      it "is the phrase of `StatusAct`" do
+        result = Exporters::Antweb::StatusAct::Result.new('Synonymized by X, 2011: 40', nil)
+        allow(Exporters::Antweb::StatusAct).to receive(:[]).with(taxon).and_return result
+
+        expect(described_class[taxon][:status_act_html]).to eq 'Synonymized by X, 2011: 40'
+      end
+    end
+
     describe "[24]: `homonym replaced by`" do
       context "when taxon is not a homonym" do
         let(:taxon) { create :species }
