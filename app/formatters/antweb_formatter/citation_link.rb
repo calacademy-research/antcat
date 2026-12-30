@@ -7,7 +7,7 @@ module AntwebFormatter
     attr_private_initialize :reference, :pages
 
     def call
-      safe_join([safe_join([reference_link, ': ', pages]), document_link].compact, ' ')
+      safe_join([safe_join([reference_link, pages.presence].compact, ': '), document_link].compact, ' ')
     end
 
     private

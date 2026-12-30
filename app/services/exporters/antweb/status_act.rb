@@ -30,6 +30,8 @@ module Exporters
       OTHER_PROTONYM = 'the current name is another protonym'
       OTHER_GENUS = 'line for another genus'
       ONE_OF_TWO = 'genus and rank changed, line for only one of them' # With a phrase.
+      ORDER_NOT_KNOWN = 'two acts of one year, order not known' # With a phrase.
+      UNEXPECTED = 'error'
 
       # Freeform lines cannot be read by a program; one that is about status could change the answer.
       FREEFORM_STATUS_REGEX = /synonym|status as|subspecies of|combination in|reviv|raised to|replacement name|incertae/i
@@ -57,9 +59,13 @@ module Exporters
         acts = acts_behind_status
         return Result.new(nil, NOT_COVERED) if acts.empty?
 
-        Result.new(format_acts(acts), (ONE_OF_TWO if @one_of_two))
+        Result.new(format_acts(acts), @remark)
       rescue NotClear => e
         Result.new(nil, e.message)
+      rescue StandardError => e
+        # One odd record must not stop the nightly export: its cell is empty and the log says which record.
+        Rails.logger.error "StatusAct: taxon #{taxon.id}: #{e.class}: #{e.message}"
+        Result.new(nil, "#{UNEXPECTED}: #{e.class}")
       end
 
       private
@@ -121,7 +127,7 @@ module Exporters
             item.subtype.in?([::History::Definitions::UNIDENTIFIABLE_TAXON, ::History::Definitions::UNIDENTIFIABLE_TO_GENUS])
           end
           item = first_after_others(matching, items - matching)
-          raise NotClear, OTHER_GENUS unless item.object_taxon == terminal_taxon.genus
+          raise NotClear, OTHER_GENUS unless item.object_taxon && item.object_taxon == terminal_taxon.genus
 
           Act.new(safe_join(['Unidentifiable, incertae sedis in ', item.object_taxon.name_with_fossil, ':']), item)
         end
@@ -141,9 +147,14 @@ module Exporters
           end
           raise NotClear, NO_LINE if acts.empty?
 
-          @one_of_two = acts.size < wanted.size
-          acts.reverse! if acts.size == 2 && compare(acts.second.item, acts.first.item) == -1
-          acts
+          @remark = ONE_OF_TWO if acts.size < wanted.size
+          acts.size == 2 ? in_date_order(acts) : acts
+        end
+
+        def in_date_order acts
+          order = compare(acts.first.item, acts.second.item)
+          @remark = ORDER_NOT_KNOWN if order.nil?
+          order == 1 ? acts.reverse : acts
         end
 
         def genus_changed?
@@ -188,7 +199,7 @@ module Exporters
         def replacement
           replacement_name = taxon.homonym_replaced_by
           items = items_of(taxon, [::History::Definitions::HOMONYM_REPLACED_BY], with_reference: false)
-          matching = items.select { |item| item.object_taxon.protonym_id == replacement_name&.protonym_id }
+          matching = items.select { |item| replacement_name && item.object_taxon&.protonym_id == replacement_name.protonym_id }
           raise NotClear, NO_LINE if matching.empty?
 
           cited = matching.select(&:reference)
@@ -230,12 +241,13 @@ module Exporters
           first
         end
 
-        # -1, 0 (the same paper) or 1; `nil` when the order is not known: two papers of one year without full dates.
+        # -1, 0 (the same paper) or 1; `nil` when the order is not known: two papers of one year without full dates,
+        # or a paper without a year.
         def compare item, other
           return 0 if item.reference_id == other.reference_id
 
           by_year = item.reference.year <=> other.reference.year
-          return by_year unless by_year.zero?
+          return by_year unless by_year&.zero?
 
           date = full_date(item.reference)
           other_date = full_date(other.reference)

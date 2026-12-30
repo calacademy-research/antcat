@@ -22,4 +22,8 @@ describe "AntwebFormatter::CitationLink" do
   it "ends with the pages when there is neither" do
     expect(AntwebFormatter::CitationLink[create(:any_reference), '40']).to end_with '</a>: 40'
   end
+
+  it "has no colon without pages" do
+    [nil, ''].each { |pages| expect(AntwebFormatter::CitationLink[create(:any_reference), pages]).to end_with '</a>' }
+  end
 end

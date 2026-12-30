@@ -185,6 +185,12 @@ describe "Exporters::Antweb::StatusAct" do
           expect(text).to eq 'Raised to species by Heterick, 2011: 54; combined in Lasius by Bolton, 2015: 1'
         end
 
+        it "gives both and says so when the order within a year is not known" do
+          add_item current, :combination_in, 2011, object_taxon: genus, pages: '1'
+          expect(text).to eq 'Combined in Lasius by Bolton, 2011: 1; raised to species by Heterick, 2011: 54'
+          expect(result.reason).to eq Exporters::Antweb::StatusAct::ORDER_NOT_KNOWN
+        end
+
         it "gives the one act that has a line, and says so" do
           expect(text).to eq 'Raised to species by Heterick, 2011: 54'
           expect(result.reason).to eq Exporters::Antweb::StatusAct::ONE_OF_TWO
@@ -269,6 +275,18 @@ describe "Exporters::Antweb::StatusAct" do
     it "is empty when the line has no citation" do
       create :history_item, :homonym_replaced_by, protonym: taxon.protonym, object_taxon: replacement
       expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NO_CITATION
+    end
+  end
+
+  describe "odd records" do
+    let(:taxon) { create :species, :synonym, current_taxon: create(:species) }
+
+    it "leaves the cell empty and logs the record instead of stopping the export" do
+      allow(taxon).to receive(:history_items_for_taxon).and_raise(NoMethodError, 'odd record')
+      allow(Rails.logger).to receive(:error)
+
+      expect(result).to have_attributes html: nil, reason: 'error: NoMethodError'
+      expect(Rails.logger).to have_received(:error).with(/taxon #{taxon.id}: NoMethodError: odd record/)
     end
   end
 
