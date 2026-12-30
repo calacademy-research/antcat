@@ -110,6 +110,13 @@ describe "Exporters::Antweb::StatusAct" do
       expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Radchenko, 1995: 3'
     end
 
+    it "does not take a date without month or day as a full date" do
+      synonymized 1995, reference: reference_of(1995, date: '19950000')
+      synonymized 1995, reference: reference_of(1995, 'Radchenko, A. G.', date: '1995-03-01')
+
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::SEVERAL_FIRST
+    end
+
     it "takes the first page of one paper that is cited twice" do
       reference = reference_of 1995
       synonymized 1995, reference: reference, pages: '3'

@@ -38,7 +38,7 @@ module Exporters
         synonym|status\ as|subspecies\ of|combination\ in|reviv|raised\ to|replacement\ name|incertae|
         \bas\ (genus|subgenus|tribe|subtribe|subfamily|family)\b
       /ix
-      FULL_DATE_REGEX = /\A(\d{4})-?(\d{2})-?(\d{2})\z/
+      FULL_DATE_REGEX = /\A(\d{4})-?(0[1-9]|1[0-2])-?(0[1-9]|[12]\d|3[01])\z/
 
       # Notes in brackets after the pages (`citation_note`, or in `pages` itself).
       ERROR_REGEX = /[(\[][^)\]]*\berror\b/i # Neither supports nor contradicts.
