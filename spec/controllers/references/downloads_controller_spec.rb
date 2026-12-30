@@ -5,7 +5,7 @@ require 'rails_helper'
 describe References::DownloadsController do
   describe "GET show", as: :visitor do
     context 'with a document on S3' do
-      let!(:reference_document) { create :reference_document, :with_reference, :with_file }
+      let!(:reference_document) { create :reference_document, :with_reference, :with_file, access: 'always_free' }
 
       it "redirects to a presigned S3 URL" do
         get :show, params: { id: reference_document.id, file_name: "not_even_stubbed.pdf" }
