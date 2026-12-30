@@ -84,9 +84,14 @@ module Exporters
           case terminal_taxon.status
           when Status::SYNONYM        then [synonymy(terminal_taxon)]
           when Status::UNIDENTIFIABLE then [unidentifiable]
-          when Status::VALID          then moves
+          when Status::VALID          then species_group? ? moves : []
           else []
           end
+        end
+
+        # The moves of subgenera, tribes and other higher names are not covered.
+        def species_group?
+          taxon.is_a?(SpeciesGroupTaxon) && terminal_taxon.is_a?(SpeciesGroupTaxon)
         end
 
         def terminal_taxon

@@ -263,6 +263,13 @@ describe "Exporters::Antweb::StatusAct" do
     end
   end
 
+  describe "an old combination of genus-group rank" do
+    let(:protonym) { create :protonym, :genus_group }
+    let(:taxon) { create :subgenus, :obsolete_combination, protonym: protonym, current_taxon: create(:genus, protonym: protonym) }
+
+    specify { expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NOT_COVERED }
+  end
+
   describe "a replaced homonym" do
     let(:replacement) { species_named 'Lasius novus' }
     let(:taxon) { create :species, :homonym, homonym_replaced_by: replacement }
