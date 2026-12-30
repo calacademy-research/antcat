@@ -104,6 +104,7 @@ setup "the dates cannot be read"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/stat"
 chmod +x "$T/bin/stat"
 run
+rm "$T/bin/stat" # Still on PATH for the tests below.
 check "exit 1" rc_is 1
 check "nothing deleted" nothing_deleted
 check "last-run ERROR" state_has "result=ERROR"
