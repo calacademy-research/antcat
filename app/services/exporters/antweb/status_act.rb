@@ -35,20 +35,20 @@ module Exporters
       FREEFORM_STATUS_REGEX = /synonym|status as|subspecies of|combination in|reviv|raised to|replacement name|incertae/i
       FULL_DATE_REGEX = /\A(\d{4})-?(\d{2})-?(\d{2})\z/
 
-      SYNONYM_ITEMS = [History::Definitions::JUNIOR_SYNONYM_OF, History::Definitions::AS_SYNONYM_OF]
+      SYNONYM_ITEMS = [::History::Definitions::JUNIOR_SYNONYM_OF, ::History::Definitions::AS_SYNONYM_OF]
       # What contradicts a synonymy: another senior name, or a treatment as a name in use.
       AGAINST_SYNONYMY = [
         *SYNONYM_ITEMS,
-        History::Definitions::SENIOR_SYNONYM_OF,
-        History::Definitions::STATUS_AS_SPECIES,
-        History::Definitions::SUBSPECIES_OF,
-        History::Definitions::AS_GENUS,
-        History::Definitions::AS_RANK_OF
+        ::History::Definitions::SENIOR_SYNONYM_OF,
+        ::History::Definitions::STATUS_AS_SPECIES,
+        ::History::Definitions::SUBSPECIES_OF,
+        ::History::Definitions::AS_GENUS,
+        ::History::Definitions::AS_RANK_OF
       ]
       RANK_ITEMS = [
-        History::Definitions::STATUS_AS_SPECIES,
-        History::Definitions::SUBSPECIES_OF,
-        History::Definitions::JUNIOR_SYNONYM_OF
+        ::History::Definitions::STATUS_AS_SPECIES,
+        ::History::Definitions::SUBSPECIES_OF,
+        ::History::Definitions::JUNIOR_SYNONYM_OF
       ]
 
       attr_private_initialize :taxon
@@ -107,8 +107,8 @@ module Exporters
         end
 
         def junior_synonym_item? item
-          item.type == History::Definitions::JUNIOR_SYNONYM_OF ||
-            (item.type == History::Definitions::AS_SYNONYM_OF && item.subtype == 'Junior')
+          item.type == ::History::Definitions::JUNIOR_SYNONYM_OF ||
+            (item.type == ::History::Definitions::AS_SYNONYM_OF && item.subtype == 'Junior')
         end
 
         def senior_protonym_id_of item
@@ -116,9 +116,9 @@ module Exporters
         end
 
         def unidentifiable
-          items = items_of(terminal_taxon, [*RANK_ITEMS, History::Definitions::INCERTAE_SEDIS_IN])
+          items = items_of(terminal_taxon, [*RANK_ITEMS, ::History::Definitions::INCERTAE_SEDIS_IN])
           matching = items.select do |item|
-            item.subtype.in?([History::Definitions::UNIDENTIFIABLE_TAXON, History::Definitions::UNIDENTIFIABLE_TO_GENUS])
+            item.subtype.in?([::History::Definitions::UNIDENTIFIABLE_TAXON, ::History::Definitions::UNIDENTIFIABLE_TO_GENUS])
           end
           item = first_after_others(matching, items - matching)
           raise NotClear, OTHER_GENUS unless item.object_taxon == terminal_taxon.genus
@@ -133,7 +133,7 @@ module Exporters
           raise NotClear, SAME_GENUS_AND_RANK if wanted.empty?
 
           acts = wanted.filter_map do |move|
-            send(move)
+            __send__(move)
           rescue NotClear => e
             raise unless e.message == NO_LINE
 
@@ -160,7 +160,7 @@ module Exporters
 
         def combination
           genus = terminal_taxon.genus
-          items = items_of(terminal_taxon, [History::Definitions::COMBINATION_IN])
+          items = items_of(terminal_taxon, [::History::Definitions::COMBINATION_IN])
           matching = items.select do |item|
             item.object_taxon == genus || (item.object_taxon.is_a?(Subgenus) && item.object_taxon.genus == genus)
           end
@@ -169,7 +169,7 @@ module Exporters
 
         def raised_to_species
           items = items_of(terminal_taxon, RANK_ITEMS)
-          matching = items.select { |item| item.type == History::Definitions::STATUS_AS_SPECIES }
+          matching = items.select { |item| item.type == ::History::Definitions::STATUS_AS_SPECIES }
           Act.new('Raised to species by', first_after_others(matching, items - matching))
         end
 
@@ -177,7 +177,7 @@ module Exporters
           species = terminal_taxon.species
           items = items_of(terminal_taxon, RANK_ITEMS)
           matching = items.select do |item|
-            item.type == History::Definitions::SUBSPECIES_OF && item.object_protonym_id == species.protonym_id
+            item.type == ::History::Definitions::SUBSPECIES_OF && item.object_protonym_id == species.protonym_id
           end
           Act.new(
             safe_join(['Made a subspecies of ', species.name_with_fossil, ' by']),
@@ -187,7 +187,7 @@ module Exporters
 
         def replacement
           replacement_name = taxon.homonym_replaced_by
-          items = items_of(taxon, [History::Definitions::HOMONYM_REPLACED_BY], with_reference: false)
+          items = items_of(taxon, [::History::Definitions::HOMONYM_REPLACED_BY], with_reference: false)
           matching = items.select { |item| item.object_taxon.protonym_id == replacement_name&.protonym_id }
           raise NotClear, NO_LINE if matching.empty?
 
