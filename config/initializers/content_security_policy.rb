@@ -16,13 +16,8 @@ Rails.application.configure do
   google_fonts_files = 'https://fonts.gstatic.com'
   recaptcha = ['https://www.google.com', 'https://www.gstatic.com', 'https://recaptcha.google.com']
 
-  s3 = Settings.s3
-  pdf_storage =
-    if s3.present? && s3.bucket.present? && s3.region.present?
-      ["https://#{s3.bucket}.s3.amazonaws.com", "https://#{s3.bucket}.s3.#{s3.region}.amazonaws.com"]
-    else
-      []
-    end
+  s3_hosts = ["s3.amazonaws.com", "s3.#{Settings.s3&.region}.amazonaws.com"]
+  pdf_storage = Settings.s3&.bucket.present? ? s3_hosts.map { |host| "https://#{Settings.s3.bucket}.#{host}" } : []
 
   config.content_security_policy do |policy|
     policy.default_src :self

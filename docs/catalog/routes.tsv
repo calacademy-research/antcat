@@ -30,7 +30,7 @@ GET	/catalog/:id/history	catalog/histories#show	taxon_history	public	the edit hi
 GET	/catalog/:id/hover_preview	catalog/hover_previews#show		public	the small preview shown when hovering a taxon link	keep	spec/controllers/catalog/hover_previews_controller_spec.rb
 GET	/catalog/:id/what_links_here	catalog/what_links_heres#show	taxon_what_links_here	public	what links to a taxon	keep	spec/controllers/catalog/what_links_heres_controller_spec.rb
 GET	/catalog/:id/soft_validations	catalog/soft_validations#show	taxon_soft_validations	public	database checks of one taxon	keep	spec/controllers/catalog/soft_validations_controller_spec.rb
-GET	/documents/:id/:file_name	references/downloads#show		public	download of a reference document (PDF); sign-in when the PDF is not free for everyone	keep	spec/controllers/references/downloads_controller_spec.rb
+GET	/documents/:id/:file_name	references/downloads#show		public	download of a reference document (PDF); sign-in when the PDF is not free for everyone	keep	spec/requests/reference_document_sign_in_spec.rb
 GET	/institutions/:institution_id/history	institutions/histories#show	institution_history	public	the edit history of an institution	keep	spec/controllers/institutions/histories_controller_spec.rb
 GET	/institutions	institutions#index	institutions	public	list: institutions (museums, collections)	keep	spec/controllers/institutions_controller_spec.rb
 POST	/institutions	institutions#create		helper	add: institutions (museums, collections)	keep	spec/controllers/institutions_controller_spec.rb
