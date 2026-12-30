@@ -46,7 +46,8 @@ module Exporters
             current_valid_rank:       taxon.class.to_s,
             hol_id:                   taxon.hol_id,
             current_valid_parent:     current_valid_parent&.name&.name || FORMICIDAE,
-            homonym_replaced_by:      homonym_replaced_by
+            homonym_replaced_by:      homonym_replaced_by,
+            status_act_html:          Exporters::Antweb::StatusAct[taxon].html
           }
         end
 
