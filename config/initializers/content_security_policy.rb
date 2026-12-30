@@ -8,19 +8,23 @@
 # What the app loads from other hosts:
 # * Google Fonts: Montserrat and Raleway (layout), Droid Sans (`/api_docs`).
 # * reCAPTCHA v3 (`RecaptchaHelper`, visitors only on registration and feedback forms).
-# Reference PDFs on S3 are links/redirects (navigation), not embedded, so they need no source here.
+# Reference PDFs on S3 are links/redirects (navigation), not embedded. Only `form-action` needs S3: browsers apply it to
+# redirects after a form, and signing in for a PDF ends at the file.
 
 Rails.application.configure do
   google_fonts_css = 'https://fonts.googleapis.com'
   google_fonts_files = 'https://fonts.gstatic.com'
   recaptcha = ['https://www.google.com', 'https://www.gstatic.com', 'https://recaptcha.google.com']
 
+  s3_hosts = ["s3.amazonaws.com", "s3.#{Settings.s3&.region}.amazonaws.com"]
+  pdf_storage = Settings.s3&.bucket.present? ? s3_hosts.map { |host| "https://#{Settings.s3.bucket}.#{host}" } : []
+
   config.content_security_policy do |policy|
     policy.default_src :self
     policy.base_uri :self
     policy.object_src :none
     policy.frame_ancestors :self
-    policy.form_action :self
+    policy.form_action :self, *pdf_storage
     policy.script_src :self, *recaptcha
     # `style=` attributes and Turbo's progress bar `<style>` are inline; acceptable for now.
     policy.style_src :self, :unsafe_inline, google_fonts_css

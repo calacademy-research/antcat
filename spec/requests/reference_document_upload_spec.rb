@@ -75,7 +75,7 @@ describe "Reference document uploads (multipart requests)" do
       expect(response).to have_http_status :ok
       expect(response.body).to include 'type="file"'
 
-      get "/documents/#{document.id}/test_pdf.pdf"
+      get "/documents/#{document.id}/test_pdf.pdf" # The user is signed in, so no question about sign-in.
       expect(response).to have_http_status :service_unavailable
     end
   end

@@ -10,8 +10,7 @@ class ReferenceDocument < ApplicationRecord
   # Legacy source URLs must be plain web links.
   HTTP_URL_REGEX = %r{\Ahttps?://[^\s<>"]+\z}i
 
-  # Who may open a file stored by AntCat (Brian Fisher, 2026-12-27). Not yet enforced: `References::DownloadsController`
-  # checks it only after the list of open-licence PDFs has been loaded.
+  # Who may open a file stored by AntCat (Brian Fisher, 2026-12-27); checked by `References::DownloadsController`.
   ACCESS_BY_AGE = 'by_age'
   ACCESS_ALWAYS_FREE = 'always_free'
   ACCESS_ALWAYS_SIGN_IN = 'always_sign_in'
