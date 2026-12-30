@@ -2,8 +2,8 @@
 
 require 'rails_helper'
 
-describe Exporters::Antweb::StatusAct do
-  subject(:result) { described_class[taxon] }
+describe "Exporters::Antweb::StatusAct" do
+  subject(:result) { Exporters::Antweb::StatusAct[taxon] }
 
   let(:text) { ActionController::Base.helpers.strip_tags(result.html) }
 
@@ -58,21 +58,21 @@ describe Exporters::Antweb::StatusAct do
       synonymized 1995
       add_item taxon, :status_as_species, 2005
 
-      expect(result).to have_attributes html: nil, reason: described_class::LATER_LINE
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::LATER_LINE
     end
 
     it "is empty when a line of the same year says something else" do
       synonymized 1995
       add_item taxon, :subspecies_of, 1995, 'Radchenko, A. G.', object_protonym: other_senior.protonym
 
-      expect(result).to have_attributes html: nil, reason: described_class::SAME_TIME_AS_OTHER
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::SAME_TIME_AS_OTHER
     end
 
     it "is empty when two papers of the first year have it" do
       synonymized 1995
       synonymized 1995, 'Radchenko, A. G.'
 
-      expect(result).to have_attributes html: nil, reason: described_class::SEVERAL_FIRST
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::SEVERAL_FIRST
     end
 
     it "uses the full dates of two papers of one year" do
@@ -93,18 +93,18 @@ describe Exporters::Antweb::StatusAct do
     it "is empty when the citation has a note" do
       synonymized 1995, citation_note: '[provisional]'
 
-      expect(result).to have_attributes html: nil, reason: described_class::CITATION_NOTE
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::CITATION_NOTE
     end
 
     it "is empty when a freeform line is about its status" do
       synonymized 1995
       create :history_item, :taxt, protonym: taxon.protonym, taxt: 'Revived from synonymy: Smith, 2001.'
 
-      expect(result).to have_attributes html: nil, reason: described_class::FREEFORM_LINE
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
     end
 
     it "is empty when AntCat has no such line" do
-      expect(result).to have_attributes html: nil, reason: described_class::NO_LINE
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NO_LINE
     end
   end
 
@@ -120,7 +120,7 @@ describe Exporters::Antweb::StatusAct do
 
     it "does not read a line as senior synonym" do
       add_item taxon, :as_synonym_of, 1922, object_taxon: senior, subtype: 'Senior'
-      expect(result).to have_attributes html: nil, reason: described_class::NO_LINE
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NO_LINE
     end
   end
 
@@ -187,14 +187,14 @@ describe Exporters::Antweb::StatusAct do
 
         it "gives the one act that has a line, and says so" do
           expect(text).to eq 'Raised to species by Heterick, 2011: 54'
-          expect(result.reason).to eq described_class::ONE_OF_TWO
+          expect(result.reason).to eq Exporters::Antweb::StatusAct::ONE_OF_TWO
         end
 
         it "is empty when the other act has lines that do not settle it" do
           add_item current, :combination_in, 1900, object_taxon: genus
           add_item current, :combination_in, 1950, object_taxon: other_genus
 
-          expect(result).to have_attributes html: nil, reason: described_class::LATER_LINE
+          expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::LATER_LINE
         end
       end
     end
@@ -237,7 +237,7 @@ describe Exporters::Antweb::StatusAct do
 
       it "is empty when the line is for another genus" do
         add_item current, :incertae_sedis_in, 2011, object_taxon: other_genus
-        expect(result).to have_attributes html: nil, reason: described_class::OTHER_GENUS
+        expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::OTHER_GENUS
       end
     end
 
@@ -248,12 +248,12 @@ describe Exporters::Antweb::StatusAct do
           current_taxon: current
       end
 
-      specify { expect(result).to have_attributes html: nil, reason: described_class::SAME_GENUS_AND_RANK }
+      specify { expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::SAME_GENUS_AND_RANK }
     end
 
     it "is empty when the current name has another protonym" do
       taxon = create :species, :obsolete_combination, current_taxon: create(:species)
-      expect(described_class[taxon]).to have_attributes html: nil, reason: described_class::OTHER_PROTONYM
+      expect(Exporters::Antweb::StatusAct[taxon]).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::OTHER_PROTONYM
     end
   end
 
@@ -268,7 +268,7 @@ describe Exporters::Antweb::StatusAct do
 
     it "is empty when the line has no citation" do
       create :history_item, :homonym_replaced_by, protonym: taxon.protonym, object_taxon: replacement
-      expect(result).to have_attributes html: nil, reason: described_class::NO_CITATION
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NO_CITATION
     end
   end
 
@@ -278,7 +278,7 @@ describe Exporters::Antweb::StatusAct do
         taxon = create :species, status: status.to_s
         add_item taxon, :status_as_species, 1995
 
-        expect(described_class[taxon]).to have_attributes html: nil, reason: described_class::NOT_COVERED
+        expect(Exporters::Antweb::StatusAct[taxon]).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NOT_COVERED
       end
     end
   end
