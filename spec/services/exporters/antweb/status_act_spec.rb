@@ -285,6 +285,13 @@ describe "Exporters::Antweb::StatusAct" do
         add_item current, :incertae_sedis_in, 2011, 'Heterick, B. E.', object_taxon: genus, pages: '165'
         expect(text).to eq 'Treated as unidentifiable in Heterick, 2011: 165'
       end
+
+      it "is empty when an earlier line without a genus is freeform" do
+        add_item current, :incertae_sedis_in, 1951, object_taxon: genus, subtype: 'UnidentifiableTaxon'
+        create :history_item, :taxt, protonym: current.protonym, taxt: 'Unidentifiable taxon: Wheeler, 1902: 30.'
+
+        expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
+      end
     end
 
     context "when only the spelling differs" do

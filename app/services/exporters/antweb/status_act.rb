@@ -36,6 +36,7 @@ module Exporters
       # Freeform lines cannot be read by a program; one that is about status could change the answer.
       FREEFORM_STATUS_REGEX = /
         synonym|status\ as|subspecies\ of|combination\ in|reviv|raised\ to|replacement\ name|incertae|
+        unidentifiable|nomen\ dubium|species\ inquirenda|
         \bas\ (genus|subgenus|tribe|subtribe|subfamily|family)\b
       /ix
       FULL_DATE_REGEX = /\A(\d{4})-?(0[1-9]|1[0-2])-?(0[1-9]|[12]\d|3[01])\z/
