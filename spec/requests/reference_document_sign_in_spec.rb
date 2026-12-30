@@ -24,7 +24,7 @@ describe "Who can open a reference PDF" do
     let!(:document) { create_document year: this_year - 69 }
 
     it "asks a visitor to sign in, says that an account is free, and then opens the file" do
-      user = create :user, password: 'secret123'
+      user = create :user
 
       get path
       expect_the_sign_in_page
@@ -32,7 +32,7 @@ describe "Who can open a reference PDF" do
       expect(response.body).to include "An account is free"
       expect(response.body).to include new_user_registration_path
 
-      post user_session_path, params: { user: { email: user.email, password: 'secret123' } }
+      post user_session_path, params: { user: { email: user.email, password: user.password } }
       expect(URI.parse(response.location).path).to eq path
       follow_redirect!
       expect_the_file

@@ -3,7 +3,8 @@
 # Download of a reference document (PDF). A PDF that is not free for everyone (`ReferenceDocument#free_for_everyone?`;
 # Brian Fisher, 2026-12-27) needs a signed-in user of any role: a visitor gets the sign-in page, then the file.
 #
-# Routes: GET /documents/:id/:file_name (anyone, or signed-in users when the PDF is not free). Purpose, rights and tests of each: docs/catalog/routes.tsv.
+# Routes: GET /documents/:id/:file_name (anyone, or signed-in users when the PDF is not free). Purpose, rights and
+# tests of each: docs/catalog/routes.tsv.
 module References
   class DownloadsController < ApplicationController
     SIGN_IN_MESSAGE = "This PDF is available to signed-in users. An account is free: sign in, or use “Join AntCat!” below."
