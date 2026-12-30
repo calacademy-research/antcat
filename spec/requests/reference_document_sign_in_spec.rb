@@ -73,7 +73,7 @@ describe "Who can open a reference PDF" do
   end
 
   it "stays open to a visitor for a link to another site" do
-    document = create :reference_document, :with_reference, :with_deprecated_url
+    document = create :reference_document, :with_deprecated_url, reference: create(:any_reference, year: this_year)
     get "/documents/#{document.id}/document.pdf"
     expect(response).to redirect_to 'http://localhost/document.pdf'
   end

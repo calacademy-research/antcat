@@ -16,12 +16,20 @@ Rails.application.configure do
   google_fonts_files = 'https://fonts.gstatic.com'
   recaptcha = ['https://www.google.com', 'https://www.gstatic.com', 'https://recaptcha.google.com']
 
+  s3 = Settings.s3
+  pdf_storage =
+    if s3.present? && s3.bucket.present? && s3.region.present?
+      ["https://#{s3.bucket}.s3.amazonaws.com", "https://#{s3.bucket}.s3.#{s3.region}.amazonaws.com"]
+    else
+      []
+    end
+
   config.content_security_policy do |policy|
     policy.default_src :self
     policy.base_uri :self
     policy.object_src :none
     policy.frame_ancestors :self
-    policy.form_action :self, 'https://*.amazonaws.com'
+    policy.form_action :self, *pdf_storage
     policy.script_src :self, *recaptcha
     # `style=` attributes and Turbo's progress bar `<style>` are inline; acceptable for now.
     policy.style_src :self, :unsafe_inline, google_fonts_css
