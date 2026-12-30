@@ -64,6 +64,51 @@ check "exit 0" rc_is 0
 check "nothing deleted" nothing_deleted
 check "says so" grep -q "kept, marked .keep: antcat-manual-pre-old_1.sql.gz" "$T/out"
 
+setup "more than 10 young dumps: only the 10 newest stay"
+for i in $(seq 1 12); do dump "antcat-manual-pre-run_$i.sql.gz" "$i hours ago"; done
+run
+check "exit 0" rc_is 0
+check "the newest kept" there antcat-manual-pre-run_1.sql.gz
+check "the 10th newest kept" there antcat-manual-pre-run_10.sql.gz
+check "the 11th newest deleted, though young" gone antcat-manual-pre-run_11.sql.gz
+check "the 12th newest deleted, though young" gone antcat-manual-pre-run_12.sql.gz
+check "one of 71 hours deleted, though under 3 days" gone antcat-manual-pre-new_1.sql.gz
+check "one over 3 days deleted" gone antcat-manual-pre-old_1.sql.gz
+check "nightly dump kept" there antcat-2026-01-01.sql.gz
+check "ten left" state_has "left=10"
+check "four deleted" state_has "deleted=4"
+
+setup "exactly 10 young dumps all stay"
+rm "$T"/dumps/antcat-manual-pre-*
+for i in $(seq 1 10); do dump "antcat-manual-pre-run_$i.sql.gz" "$i hours ago"; done
+run
+check "ten left" state_has "left=10"
+check "none deleted" state_has "deleted=0"
+
+setup "a dump marked .keep is not counted in the 10"
+rm "$T"/dumps/antcat-manual-pre-*
+for i in $(seq 1 11); do dump "antcat-manual-pre-run_$i.sql.gz" "$i hours ago"; done
+touch "$T/dumps/antcat-manual-pre-run_1.sql.gz.keep"
+run
+check "none deleted" state_has "deleted=0"
+check "eleven left" state_has "left=11"
+
+setup "dry run names the ones beyond 10"
+for i in $(seq 1 10); do dump "antcat-manual-pre-run_$i.sql.gz" "$i hours ago"; done
+run --dry-run
+check "names the old one and why" grep -q "would delete antcat-manual-pre-old_1.sql.gz (older than 3 days)" "$T/out"
+check "names the 11th" grep -q "would delete antcat-manual-pre-new_1.sql.gz (not among the 10 newest)" "$T/out"
+check "deletes nothing" nothing_deleted
+
+setup "the dates cannot be read"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/stat"
+chmod +x "$T/bin/stat"
+run
+rm "$T/bin/stat" # Still on PATH for the tests below.
+check "exit 1" rc_is 1
+check "nothing deleted" nothing_deleted
+check "last-run ERROR" state_has "result=ERROR"
+
 setup "a write holds production"
 echo "AntCat chat: grouped write x" > "$T/hold"
 run
