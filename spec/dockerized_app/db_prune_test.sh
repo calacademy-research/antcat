@@ -96,8 +96,17 @@ check "eleven left" state_has "left=11"
 setup "dry run names the ones beyond 10"
 for i in $(seq 1 10); do dump "antcat-manual-pre-run_$i.sql.gz" "$i hours ago"; done
 run --dry-run
+check "names the old one and why" grep -q "would delete antcat-manual-pre-old_1.sql.gz (older than 3 days)" "$T/out"
 check "names the 11th" grep -q "would delete antcat-manual-pre-new_1.sql.gz (not among the 10 newest)" "$T/out"
 check "deletes nothing" nothing_deleted
+
+setup "the dates cannot be read"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/stat"
+chmod +x "$T/bin/stat"
+run
+check "exit 1" rc_is 1
+check "nothing deleted" nothing_deleted
+check "last-run ERROR" state_has "result=ERROR"
 
 setup "a write holds production"
 echo "AntCat chat: grouped write x" > "$T/hold"

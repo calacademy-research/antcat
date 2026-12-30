@@ -70,6 +70,7 @@ done
 LIMIT=$(($(date +%s) - KEEP_DAYS * 86400))
 KEPT=0
 if [ "${#CANDIDATES[@]}" -gt 0 ]; then
+  RANKED=$(stat --printf '%Y\t%n\n' -- "${CANDIDATES[@]}" | sort -k1,1nr) || finish ERROR "could not read the dates of the dumps"
   while IFS=$'\t' read -r written file; do
     name=$(basename "$file")
     if [ "$written" -ge "$LIMIT" ] && [ "$KEPT" -lt "$KEEP_NEWEST" ]; then KEPT=$((KEPT + 1)); continue; fi
@@ -78,7 +79,7 @@ if [ "${#CANDIDATES[@]}" -gt 0 ]; then
     rm -- "$file" || finish ERROR "could not delete $name"
     DELETED=$((DELETED + 1))
     log "deleted $name ($why)"
-  done < <(stat --printf '%Y\t%n\n' -- "${CANDIDATES[@]}" | sort -k1,1nr)
+  done <<< "$RANKED"
 fi
 
 if [ "$DRY" = yes ]; then finish OK "dry run, nothing deleted"; fi
