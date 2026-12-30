@@ -286,6 +286,14 @@ describe "Exporters::Antweb::StatusAct" do
         expect(text).to eq 'Treated as unidentifiable in Heterick, 2011: 165'
       end
 
+      it "reads a line without a genus as well" do
+        add_item current, :unplaced_unidentifiable_taxon, 1902, 'Wheeler, W. M.', pages: '30'
+        add_item current, :junior_synonym_of, 1924, object_protonym: create(:species).protonym
+        add_item current, :incertae_sedis_in, 1951, 'Smith, M. R.', object_taxon: genus, pages: '831'
+
+        expect(text).to eq 'Treated as unidentifiable in Wheeler, 1902: 30 and Smith, 1951: 831'
+      end
+
       it "is empty when an earlier line without a genus is freeform" do
         add_item current, :incertae_sedis_in, 1951, object_taxon: genus, subtype: 'UnidentifiableTaxon'
         create :history_item, :taxt, protonym: current.protonym, taxt: 'Unidentifiable taxon: Wheeler, 1902: 30.'

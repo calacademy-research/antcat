@@ -135,9 +135,11 @@ module Exporters
         end
 
         def unidentifiable
-          items = items_of(terminal_taxon, [*RANK_ITEMS, ::History::Definitions::INCERTAE_SEDIS_IN])
+          without_genus = ::History::Definitions::UNPLACED_UNIDENTIFIABLE_TAXON
+          items = items_of(terminal_taxon, [*RANK_ITEMS, ::History::Definitions::INCERTAE_SEDIS_IN, without_genus])
           matching = items.select do |item|
-            item.subtype.in?([::History::Definitions::UNIDENTIFIABLE_TAXON, ::History::Definitions::UNIDENTIFIABLE_TO_GENUS])
+            item.type == without_genus ||
+              item.subtype.in?([::History::Definitions::UNIDENTIFIABLE_TAXON, ::History::Definitions::UNIDENTIFIABLE_TO_GENUS])
           end
           statement 'Treated as unidentifiable', matching, items - matching
         end
