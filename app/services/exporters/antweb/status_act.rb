@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
-# AntWeb export: the taxonomic act behind a name's current status, as one short phrase with links ("Synonymized by
-# Heterick & Shattuck, 2011: 40 PDF"), so AntWeb can show it beside the status (Brian Fisher, 30 Dec 2026).
+# AntWeb export: the published treatment behind a name's current status, as one statement with links ("Synonym of
+# Strumigenys louisianae Roger, 1863 in Brown, 1953g: 28 PDF and Smith, 1979: 1404 PDF"), which AntWeb shows as the
+# status (Brian Fisher, 30 Dec 2026, D-20261230-5). It documents treatments and does not say who made an act first.
 #
-# Read from the structured history items, never guessed. A line often lists several papers, and some names were
-# synonymized, revived and synonymized again: the act is the earliest citation after the last item that says something
-# else. When the items do not settle it there is no phrase, and `reason` says why, so the name can be listed and
-# corrected.
+# Read from the structured history items, never guessed. At most two papers: the first that supports exactly the
+# relationship shown and, when a line that says something else came after it, also the paper that begins the current
+# uninterrupted treatment. When the items do not settle it there is no statement, and `reason` says why, so the name
+# can be listed and corrected.
 module Exporters
   module Antweb
     class StatusAct
@@ -14,7 +15,7 @@ module Exporters
       include Service
 
       Result = Struct.new(:html, :reason)
-      Act = Struct.new(:lead, :item)
+      Statement = Struct.new(:lead, :supporting, :current)
 
       class NotClear < StandardError; end
 
@@ -24,18 +25,24 @@ module Exporters
       LATER_LINE = 'a later line says something else'
       SAME_TIME_AS_OTHER = 'same year as a line that says something else'
       SEVERAL_FIRST = 'several papers in the first year'
-      CITATION_NOTE = 'the citation has a note'
+      NO_SUPPORT = 'only errors, provisional or implied citations'
       FREEFORM_LINE = 'freeform line about status'
       SAME_GENUS_AND_RANK = 'same genus and rank as the current name'
       OTHER_PROTONYM = 'the current name is another protonym'
-      OTHER_GENUS = 'line for another genus'
-      ONE_OF_TWO = 'genus and rank changed, line for only one of them' # With a phrase.
-      ORDER_NOT_KNOWN = 'two acts of one year, order not known' # With a phrase.
+      ONE_OF_TWO = 'genus and rank changed, only one of them settled' # With a phrase.
+      ORDER_NOT_KNOWN = 'two statements of one year, order not known' # With a phrase.
       UNEXPECTED = 'error'
 
       # Freeform lines cannot be read by a program; one that is about status could change the answer.
-      FREEFORM_STATUS_REGEX = /synonym|status as|subspecies of|combination in|reviv|raised to|replacement name|incertae/i
+      FREEFORM_STATUS_REGEX = /
+        synonym|status\ as|subspecies\ of|combination\ in|reviv|raised\ to|replacement\ name|incertae|
+        \bas\ (genus|subgenus|tribe|subtribe|subfamily|family)\b
+      /ix
       FULL_DATE_REGEX = /\A(\d{4})-?(\d{2})-?(\d{2})\z/
+
+      # Notes in brackets after the pages (`citation_note`, or in `pages` itself).
+      ERROR_REGEX = /[(\[][^)\]]*\berror\b/i # Neither supports nor contradicts.
+      WEAK_REGEX = /[(\[][^)\]]*(provisional|\bby implication|\bby inference|\bimplied\b)/i # Does not support.
 
       SYNONYM_ITEMS = [::History::Definitions::JUNIOR_SYNONYM_OF, ::History::Definitions::AS_SYNONYM_OF]
       # What contradicts a synonymy: another senior name, or a treatment as a name in use.
@@ -56,10 +63,10 @@ module Exporters
       attr_private_initialize :taxon
 
       def call
-        acts = acts_behind_status
-        return Result.new(nil, NOT_COVERED) if acts.empty?
+        statements = statements_of_status
+        return Result.new(nil, NOT_COVERED) if statements.empty?
 
-        Result.new(format_acts(acts), @remark)
+        Result.new(format_statements(statements), @remark)
       rescue NotClear => e
         Result.new(nil, e.message)
       rescue StandardError => e
@@ -70,17 +77,17 @@ module Exporters
 
       private
 
-        def acts_behind_status
+        def statements_of_status
           case taxon.status
           when Status::SYNONYM              then [synonymy(taxon)]
-          when Status::OBSOLETE_COMBINATION then acts_behind_old_combination
+          when Status::OBSOLETE_COMBINATION then statements_of_old_combination
           when Status::HOMONYM              then [replacement]
           else []
           end
         end
 
         # An old combination has no history of its own: it is read from the terminal taxon of the same protonym.
-        def acts_behind_old_combination
+        def statements_of_old_combination
           case terminal_taxon.status
           when Status::SYNONYM        then [synonymy(terminal_taxon)]
           when Status::UNIDENTIFIABLE then [unidentifiable]
@@ -114,7 +121,7 @@ module Exporters
 
           items = items_of(synonym, AGAINST_SYNONYMY)
           matching = items.select { |item| junior_synonym_item?(item) && senior_protonym_id_of(item) == senior_protonym_id }
-          Act.new('Synonymized by', first_after_others(matching, items - matching))
+          statement safe_join(['Synonym of ', with_author(synonym.current_taxon)]), matching, items - matching
         end
 
         def junior_synonym_item? item
@@ -131,35 +138,32 @@ module Exporters
           matching = items.select do |item|
             item.subtype.in?([::History::Definitions::UNIDENTIFIABLE_TAXON, ::History::Definitions::UNIDENTIFIABLE_TO_GENUS])
           end
-          item = first_after_others(matching, items - matching)
-          raise NotClear, OTHER_GENUS unless item.object_taxon && item.object_taxon == terminal_taxon.genus
-
-          Act.new(safe_join(['Unidentifiable, incertae sedis in ', item.object_taxon.name_with_fossil, ':']), item)
+          statement 'Treated as unidentifiable', matching, items - matching
         end
 
-        # From one genus to another, from one rank to another, or both. When only one of two acts has a line, that one
-        # is given; when a line exists but does not settle the act, nothing is.
+        # From one genus to another, from one rank to another, or both: then two statements with one paper each, the one
+        # that begins the current treatment. When only one of the two is settled, that one is given.
         def moves
           wanted = [(:combination if genus_changed?), rank_move].compact
           raise NotClear, SAME_GENUS_AND_RANK if wanted.empty?
 
-          acts = wanted.filter_map do |move|
+          unsettled = nil
+          statements = wanted.filter_map do |move|
             __send__(move)
           rescue NotClear => e
-            raise unless e.message == NO_LINE
-
+            unsettled ||= e
             nil
           end
-          raise NotClear, NO_LINE if acts.empty?
+          raise unsettled if statements.empty?
 
-          @remark = ONE_OF_TWO if acts.size < wanted.size
-          acts.size == 2 ? in_date_order(acts) : acts
+          @remark = ONE_OF_TWO if unsettled
+          statements.size == 2 ? in_date_order(statements) : statements
         end
 
-        def in_date_order acts
-          order = compare(acts.first.item, acts.second.item)
+        def in_date_order statements
+          order = compare(*statements.map(&:current))
           @remark = ORDER_NOT_KNOWN if order.nil?
-          order == 1 ? acts.reverse : acts
+          order == 1 ? statements.reverse : statements
         end
 
         def genus_changed?
@@ -167,11 +171,11 @@ module Exporters
         end
 
         def rank_move
-          return (:raised_to_species unless taxon.is_a?(Species)) if terminal_taxon.is_a?(Species)
+          return (:treated_as_species unless taxon.is_a?(Species)) if terminal_taxon.is_a?(Species)
           return unless terminal_taxon.is_a?(Subspecies)
           return if taxon.is_a?(Subspecies) && taxon.species.protonym_id == terminal_taxon.species.protonym_id
 
-          :made_subspecies
+          :treated_as_subspecies
         end
 
         def combination
@@ -180,25 +184,22 @@ module Exporters
           matching = items.select do |item|
             item.object_taxon == genus || (item.object_taxon.is_a?(Subgenus) && item.object_taxon.genus == genus)
           end
-          Act.new(safe_join(['Combined in ', genus.name_with_fossil, ' by']), first_after_others(matching, items - matching))
+          statement safe_join(['Placed in ', genus.name_with_fossil]), matching, items - matching
         end
 
-        def raised_to_species
+        def treated_as_species
           items = items_of(terminal_taxon, RANK_ITEMS)
           matching = items.select { |item| item.type == ::History::Definitions::STATUS_AS_SPECIES }
-          Act.new('Raised to species by', first_after_others(matching, items - matching))
+          statement 'Treated as a species', matching, items - matching
         end
 
-        def made_subspecies
+        def treated_as_subspecies
           species = terminal_taxon.species
           items = items_of(terminal_taxon, RANK_ITEMS)
           matching = items.select do |item|
             item.type == ::History::Definitions::SUBSPECIES_OF && item.object_protonym_id == species.protonym_id
           end
-          Act.new(
-            safe_join(['Made a subspecies of ', species.name_with_fossil, ' by']),
-            first_after_others(matching, items - matching)
-          )
+          statement safe_join(['Treated as a subspecies of ', with_author(species)]), matching, items - matching
         end
 
         def replacement
@@ -210,10 +211,7 @@ module Exporters
           cited = matching.select(&:reference)
           raise NotClear, NO_CITATION if cited.empty?
 
-          Act.new(
-            safe_join(['Replaced by ', replacement_name.name_with_fossil, ':']),
-            first_after_others(cited, items.select(&:reference) - cited)
-          )
+          statement safe_join(['Replaced by ', with_author(replacement_name)]), cited, items.select(&:reference) - cited
         end
 
         def items_of owner, types, with_reference: true
@@ -230,20 +228,38 @@ module Exporters
             owner.history_items_for_taxon.includes(:reference, :object_protonym, :object_taxon).to_a
         end
 
-        def first_after_others matching, others
+        def with_author name
+          safe_join([name.name_with_fossil, ' ', name.author_citation])
+        end
+
+        def statement lead, matching, others
           raise NotClear, NO_LINE if matching.empty?
 
-          current = matching.reject { |item| others.any? { |other| compare(other, item) == 1 } }
+          others = others.reject { |item| noted?(item, ERROR_REGEX) }
+          supporting = matching.reject { |item| noted?(item, ERROR_REGEX) || noted?(item, WEAK_REGEX) }
+          raise NotClear, NO_SUPPORT if supporting.empty?
+
+          Statement.new(lead, supporting, first_of(after_others(supporting, others)))
+        end
+
+        def noted? item, regex
+          [item.pages, item.citation_note].any? { |text| text.to_s.match?(regex) }
+        end
+
+        # The current uninterrupted treatment: what comes after the last item that says something else.
+        def after_others supporting, others
+          current = supporting.reject { |item| others.any? { |other| compare(other, item) == 1 } }
           raise NotClear, LATER_LINE if current.empty?
           if current.any? { |item| others.any? { |other| compare(other, item) != -1 } }
             raise NotClear, SAME_TIME_AS_OTHER
           end
 
-          first = current.find { |item| current.all? { |other| compare(item, other).in?([-1, 0]) } }
-          raise NotClear, SEVERAL_FIRST unless first
-          raise NotClear, CITATION_NOTE if first.citation_note.present?
+          current
+        end
 
-          first
+        def first_of items
+          items.find { |item| items.all? { |other| compare(item, other).in?([-1, 0]) } } ||
+            raise(NotClear, SEVERAL_FIRST)
         end
 
         # -1, 0 (the same paper) or 1; `nil` when the order is not known: two papers of one year without full dates,
@@ -269,10 +285,13 @@ module Exporters
           [month, day].join
         end
 
-        def format_acts acts
-          phrases = acts.map.with_index do |act, index|
-            lead = index.zero? ? act.lead : safe_join([act.lead[0].downcase, act.lead[1..].html_safe])
-            safe_join([lead, ' ', AntwebFormatter::CitationLink[act.item.reference, act.item.pages]])
+        def format_statements statements
+          phrases = statements.map.with_index do |statement, index|
+            lead = statement.lead
+            lead = safe_join([lead[0].downcase, lead[1..].html_safe]) unless index.zero?
+            papers = statements.one? ? [first_of(statement.supporting), statement.current].uniq(&:reference_id) : [statement.current]
+            citations = papers.map { |item| AntwebFormatter::CitationLink[item.reference, item.pages] }
+            safe_join([lead, ' in ', safe_join(citations, ' and ')])
           end
           safe_join(phrases, '; ')
         end

@@ -16,13 +16,17 @@ describe "Exporters::Antweb::StatusAct" do
       **attributes
   end
 
-  def species_named name, *traits, genus: nil, **attributes
+  def species_named name, *traits, genus: nil, author: nil, year: nil, **attributes
     genus ||= create :genus, name_string: name.split.first
+    if author
+      authorship = create :citation, reference: reference_of(year, author)
+      attributes[:protonym] = create :protonym, :species_group, authorship: authorship
+    end
     create :species, *traits, name_string: name, genus: genus, **attributes
   end
 
   describe "a synonym of species-group rank" do
-    let(:senior) { create :species }
+    let(:senior) { species_named 'Lasius niger', author: 'Roger, J.', year: 1863 }
     let(:other_senior) { create :species }
     let(:taxon) { create :species, :synonym, current_taxon: senior }
 
@@ -30,28 +34,52 @@ describe "Exporters::Antweb::StatusAct" do
       add_item taxon, :junior_synonym_of, year, author, object_protonym: senior_name.protonym, **attributes
     end
 
-    it "gives the earliest citation, linked" do
+    it "gives the senior name with its author and the first paper, linked" do
       synonymized 2011, 'Heterick, B. E.', pages: '40'
       synonymized 2012
 
-      expect(text).to eq 'Synonymized by Heterick, 2011: 40'
+      expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Heterick, 2011: 40'
       expect(result.html).to include '/references/'
       expect(result.reason).to eq nil
     end
 
-    it "is about the last synonymy when the name was synonymized, revived and synonymized again" do
-      synonymized 1922, 'Wheeler, W. M.'
+    it "gives the first paper and the one that begins the current treatment when a line between says something else" do
+      synonymized 1922, 'Wheeler, W. M.', pages: '3'
+      synonymized 1923, 'Emery, C.'
       add_item taxon, :status_as_species, 1950, 'Creighton, W. S.'
       synonymized 1995, pages: '7'
+      synonymized 2003
 
-      expect(text).to eq 'Synonymized by Bolton, 1995: 7'
+      expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Wheeler, 1922: 3 and Bolton, 1995: 7'
+    end
+
+    it "lets a citation marked as an error neither support nor contradict" do
+      synonymized 1922, 'Wheeler, W. M.', pages: '3 (error)'
+      synonymized 1930, 'Emery, C.', pages: '4'
+      add_item taxon, :status_as_species, 1950, 'Creighton, W. S.', pages: '5 (error)'
+
+      expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Emery, 1930: 4'
+    end
+
+    ['[provisional]', '(by implication)', '(by inference as the genus moved)'].each do |note|
+      it "takes the next paper when the first has the note #{note}" do
+        synonymized 1973, 'Brown, W. L.', citation_note: note
+        synonymized 1995, pages: '7'
+
+        expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Bolton, 1995: 7'
+      end
+    end
+
+    it "is empty when no citation supports it" do
+      synonymized 1973, citation_note: '[provisional]'
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NO_SUPPORT
     end
 
     it "does not take an earlier synonymy under another name" do
       synonymized 2000, 'Mackay, W.', senior_name: other_senior
       synonymized 2010, 'Mackay, W.', pages: '199'
 
-      expect(text).to eq 'Synonymized by Mackay, 2010: 199'
+      expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Mackay, 2010: 199'
     end
 
     it "is empty when a later line says something else" do
@@ -79,7 +107,7 @@ describe "Exporters::Antweb::StatusAct" do
       synonymized 1995, reference: reference_of(1995, date: '19951001')
       synonymized 1995, reference: reference_of(1995, 'Radchenko, A. G.', date: '1995-03-01'), pages: '3'
 
-      expect(text).to eq 'Synonymized by Radchenko, 1995: 3'
+      expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Radchenko, 1995: 3'
     end
 
     it "takes the first page of one paper that is cited twice" do
@@ -87,13 +115,7 @@ describe "Exporters::Antweb::StatusAct" do
       synonymized 1995, reference: reference, pages: '3'
       synonymized 1995, reference: reference, pages: '9'
 
-      expect(text).to eq 'Synonymized by Bolton, 1995: 3'
-    end
-
-    it "is empty when the citation has a note" do
-      synonymized 1995, citation_note: '[provisional]'
-
-      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::CITATION_NOTE
+      expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Bolton, 1995: 3'
     end
 
     it "is empty when a freeform line is about its status" do
@@ -109,13 +131,20 @@ describe "Exporters::Antweb::StatusAct" do
   end
 
   describe "a synonym of genus rank" do
-    let(:senior) { create :genus }
+    let(:senior) { create :genus, name_string: 'Lasius' }
     let(:taxon) { create :genus, :synonym, current_taxon: senior }
 
     it "reads the lines of genus-group names" do
       add_item taxon, :as_genus, 1910
       add_item taxon, :as_synonym_of, 1922, object_taxon: senior, pages: '5'
-      expect(text).to eq 'Synonymized by Bolton, 1922: 5'
+      expect(text).to eq "Synonym of Lasius #{senior.plain_text_author_citation} in Bolton, 1922: 5"
+    end
+
+    it "is empty when a freeform line treats it as a genus" do
+      add_item taxon, :as_synonym_of, 1922, object_taxon: senior
+      create :history_item, :taxt, protonym: taxon.protonym, taxt: 'Myrma as genus: Smith, 2001.'
+
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
     end
 
     it "does not read a line as senior synonym" do
@@ -140,22 +169,22 @@ describe "Exporters::Antweb::StatusAct" do
         add_item current, :combination_in, 1861, 'Mayr, G.', object_taxon: genus, pages: '49'
         add_item current, :combination_in, 1903, object_taxon: genus
 
-        expect(text).to eq 'Combined in Lasius by Mayr, 1861: 49'
+        expect(text).to eq 'Placed in Lasius in Mayr, 1861: 49'
       end
 
-      it "gives the return to the genus when the name left it between" do
-        add_item current, :combination_in, 1861, 'Mayr, G.', object_taxon: genus
+      it "gives the first paper and the return to the genus when the name left it between" do
+        add_item current, :combination_in, 1861, 'Mayr, G.', object_taxon: genus, pages: '1'
         add_item current, :combination_in, 1900, object_taxon: other_genus
         add_item current, :combination_in, 1950, object_taxon: genus, pages: '2'
 
-        expect(text).to eq 'Combined in Lasius by Bolton, 1950: 2'
+        expect(text).to eq 'Placed in Lasius in Mayr, 1861: 1 and Bolton, 1950: 2'
       end
 
       it "counts a subgenus of the genus" do
         subgenus = create :subgenus, genus: genus, name_string: 'Lasius (Acanthomyops)'
         add_item current, :combination_in, 1861, 'Mayr, G.', object_taxon: subgenus, pages: '49'
 
-        expect(text).to eq 'Combined in Lasius by Mayr, 1861: 49'
+        expect(text).to eq 'Placed in Lasius in Mayr, 1861: 49'
       end
     end
 
@@ -173,34 +202,43 @@ describe "Exporters::Antweb::StatusAct" do
         add_item current, :status_as_species, 2011, 'Heterick, B. E.', pages: '54'
       end
 
-      it "gives the act that raised it" do
-        expect(text).to eq 'Raised to species by Heterick, 2011: 54'
+      it "gives the paper that treats it as a species" do
+        expect(text).to eq 'Treated as a species in Heterick, 2011: 54'
       end
 
       context "with another genus as well" do
         let(:old_genus) { other_genus }
 
-        it "gives both acts, in date order" do
+        it "gives both statements, in date order" do
           add_item current, :combination_in, 2015, object_taxon: genus, pages: '1'
-          expect(text).to eq 'Raised to species by Heterick, 2011: 54; combined in Lasius by Bolton, 2015: 1'
+          expect(text).to eq 'Treated as a species in Heterick, 2011: 54; placed in Lasius in Bolton, 2015: 1'
         end
 
         it "gives both and says so when the order within a year is not known" do
           add_item current, :combination_in, 2011, object_taxon: genus, pages: '1'
-          expect(text).to eq 'Combined in Lasius by Bolton, 2011: 1; raised to species by Heterick, 2011: 54'
+          expect(text).to eq 'Placed in Lasius in Bolton, 2011: 1; treated as a species in Heterick, 2011: 54'
           expect(result.reason).to eq Exporters::Antweb::StatusAct::ORDER_NOT_KNOWN
         end
 
-        it "gives the one act that has a line, and says so" do
-          expect(text).to eq 'Raised to species by Heterick, 2011: 54'
+        it "gives the one statement that has a line, and says so" do
+          expect(text).to eq 'Treated as a species in Heterick, 2011: 54'
           expect(result.reason).to eq Exporters::Antweb::StatusAct::ONE_OF_TWO
         end
 
-        it "is empty when the other act has lines that do not settle it" do
+        it "gives the one that is settled when the lines of the other do not settle it" do
           add_item current, :combination_in, 1900, object_taxon: genus
           add_item current, :combination_in, 1950, object_taxon: other_genus
 
-          expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::LATER_LINE
+          expect(text).to eq 'Treated as a species in Heterick, 2011: 54'
+          expect(result.reason).to eq Exporters::Antweb::StatusAct::ONE_OF_TWO
+        end
+
+        it "gives one paper for each of two statements, the one that begins the current treatment" do
+          add_item current, :combination_in, 1900, object_taxon: genus
+          add_item current, :combination_in, 1950, object_taxon: other_genus
+          add_item current, :combination_in, 2015, object_taxon: genus, pages: '1'
+
+          expect(text).to eq 'Treated as a species in Heterick, 2011: 54; placed in Lasius in Bolton, 2015: 1'
         end
       end
     end
@@ -217,7 +255,7 @@ describe "Exporters::Antweb::StatusAct" do
 
       it "names the species" do
         add_item current, :subspecies_of, 1893, 'Forel, A.', object_protonym: species.protonym, pages: '3'
-        expect(text).to eq 'Made a subspecies of Lasius niger by Forel, 1893: 3'
+        expect(text).to eq "Treated as a subspecies of Lasius niger #{species.plain_text_author_citation} in Forel, 1893: 3"
       end
     end
 
@@ -228,7 +266,7 @@ describe "Exporters::Antweb::StatusAct" do
 
       it "gives the synonymy" do
         add_item current, :junior_synonym_of, 1995, object_protonym: senior.protonym, pages: '7'
-        expect(text).to eq 'Synonymized by Bolton, 1995: 7'
+        expect(text).to end_with "#{senior.plain_text_author_citation} in Bolton, 1995: 7"
       end
     end
 
@@ -236,14 +274,9 @@ describe "Exporters::Antweb::StatusAct" do
       let(:current) { species_named 'Lasius luteus', :unidentifiable, genus: genus, protonym: protonym }
       let(:taxon) { create :species, :obsolete_combination, protonym: protonym, current_taxon: current }
 
-      it "says so, with the genus" do
+      it "says so" do
         add_item current, :incertae_sedis_in, 2011, 'Heterick, B. E.', object_taxon: genus, pages: '165'
-        expect(text).to eq 'Unidentifiable, incertae sedis in Lasius: Heterick, 2011: 165'
-      end
-
-      it "is empty when the line is for another genus" do
-        add_item current, :incertae_sedis_in, 2011, object_taxon: other_genus
-        expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::OTHER_GENUS
+        expect(text).to eq 'Treated as unidentifiable in Heterick, 2011: 165'
       end
     end
 
@@ -276,7 +309,7 @@ describe "Exporters::Antweb::StatusAct" do
 
     it "gives the replacement name and the citation" do
       add_item taxon, :homonym_replaced_by, 1995, object_taxon: replacement, pages: '7'
-      expect(text).to eq 'Replaced by Lasius novus: Bolton, 1995: 7'
+      expect(text).to eq "Replaced by Lasius novus #{replacement.plain_text_author_citation} in Bolton, 1995: 7"
     end
 
     it "is empty when the line has no citation" do
