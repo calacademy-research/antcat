@@ -20,7 +20,7 @@ describe "Exporters::Antweb::StatusAct" do
     genus ||= create :genus, name_string: name.split.first
     if author
       authorship = create :citation, reference: reference_of(year, author)
-      attributes[:protonym] = create :protonym, :species_group, authorship: authorship
+      attributes[:protonym] = create :protonym, :species_group, authorship: authorship, protonym_name_string: name
     end
     create :species, *traits, name_string: name, genus: genus, **attributes
   end
