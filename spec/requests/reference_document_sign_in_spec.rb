@@ -6,8 +6,8 @@ describe "Who can open a reference PDF" do
   let(:this_year) { Date.current.year }
   let(:path) { "/documents/#{document.id}/test_pdf.pdf" }
 
-  def create_document year:, access: 'by_age'
-    create :reference_document, :with_file, access: access, reference: create(:any_reference, year: year)
+  def create_document year:, access: 'by_age', type: :book_reference
+    create :reference_document, :with_file, access: access, reference: create(type, year: year)
   end
 
   def expect_the_file
@@ -20,7 +20,7 @@ describe "Who can open a reference PDF" do
     expect(response.location).not_to include 'amazonaws.com'
   end
 
-  context "when the publication is less than 70 years old" do
+  context "when a book is less than 70 years old" do
     let!(:document) { create_document year: this_year - 69 }
 
     it "asks a visitor to sign in, says that an account is free, and then opens the file" do
@@ -52,6 +52,24 @@ describe "Who can open a reference PDF" do
       get path
       expect(response.headers['Cache-Control']).to include 'no-store'
     end
+  end
+
+  it "is open to a visitor for a journal article, however new" do
+    document = create_document year: this_year, type: :article_reference
+    get "/documents/#{document.id}/test_pdf.pdf"
+    expect_the_file
+  end
+
+  it "asks a visitor to sign in for a new chapter" do
+    document = create_document year: this_year, type: :nested_reference
+    get "/documents/#{document.id}/test_pdf.pdf"
+    expect_the_sign_in_page
+  end
+
+  it "asks a visitor to sign in for a journal article marked always sign-in" do
+    document = create_document year: this_year, access: 'always_sign_in', type: :article_reference
+    get "/documents/#{document.id}/test_pdf.pdf"
+    expect_the_sign_in_page
   end
 
   it "is open to a visitor from 70 years after publication" do
