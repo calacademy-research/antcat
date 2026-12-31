@@ -76,11 +76,17 @@ describe ReferenceDocument do
   describe "#free_for_everyone?" do
     let(:this_year) { Date.current.year }
 
-    def document_of_year year, **attributes
-      described_class.create!(reference: create(:any_reference, year: year), file_file_name: 'a.pdf', **attributes)
+    def document_of_year year, type: :book_reference, **attributes
+      described_class.create!(reference: create(type, year: year), file_file_name: 'a.pdf', **attributes)
     end
 
-    it "goes by the age of the publication unless the document says otherwise" do
+    it "is true for a journal article of any age unless marked always sign-in" do
+      expect(document_of_year(this_year, type: :article_reference).free_for_everyone?).to eq true
+      expect(document_of_year(this_year, type: :article_reference, access: 'always_sign_in').free_for_everyone?).to eq false
+    end
+
+    it "goes by the age of the publication for books and nested references" do
+      expect(document_of_year(this_year - 69, type: :nested_reference).free_for_everyone?).to eq false
       expect(document_of_year(this_year - 71).free_for_everyone?).to eq true
       expect(document_of_year(this_year - 70).free_for_everyone?).to eq true
       expect(document_of_year(this_year - 69).free_for_everyone?).to eq false

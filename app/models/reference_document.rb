@@ -10,13 +10,15 @@ class ReferenceDocument < ApplicationRecord
   # Legacy source URLs must be plain web links.
   HTTP_URL_REGEX = %r{\Ahttps?://[^\s<>"]+\z}i
 
-  # Who may open a file stored by AntCat (Brian Fisher, 2026-12-27); checked by `References::DownloadsController`.
+  # Who may open a file stored by AntCat; checked by `References::DownloadsController`. By default journal articles are
+  # free, and books, chapters and other nested references are free from 70 years after publication (Brian Fisher,
+  # 2026-12-27; journal articles 2026-12-31).
   ACCESS_BY_AGE = 'by_age'
   ACCESS_ALWAYS_FREE = 'always_free'
   ACCESS_ALWAYS_SIGN_IN = 'always_sign_in'
   FREE_AFTER_YEARS = 70
   ACCESS_LABELS = {
-    ACCESS_BY_AGE => "By age (free #{FREE_AFTER_YEARS} years after publication, sign-in before)",
+    ACCESS_BY_AGE => "By type and age (journal articles free; books and chapters free #{FREE_AFTER_YEARS} years after publication)",
     ACCESS_ALWAYS_FREE => "Always free (open licence)",
     ACCESS_ALWAYS_SIGN_IN => "Always sign-in"
   }.freeze
@@ -63,7 +65,7 @@ class ReferenceDocument < ApplicationRecord
     case access
     when ACCESS_ALWAYS_FREE then true
     when ACCESS_ALWAYS_SIGN_IN then false
-    else reference.year <= Date.current.year - FREE_AFTER_YEARS
+    else reference.is_a?(ArticleReference) || reference.year <= Date.current.year - FREE_AFTER_YEARS
     end
   end
 
