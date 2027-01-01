@@ -132,6 +132,27 @@ describe "Exporters::Antweb::StatusAct" do
       expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
     end
 
+    [
+      '[Replacement name for {taxac 1}; junior homonym of {taxac 2}.]',
+      'Unnecessary (second) replacement name for {taxac 1}.',
+      '[Note: primary homonyms have not been congeneric since 1893, therefore no replacement name assigned ({ref 1}: 96).]'
+    ].each do |taxt|
+      it "does not mind the freeform line #{taxt}" do
+        synonymized 1995
+        create(:history_item, :taxt, protonym: taxon.protonym).update_columns(taxt: taxt)
+
+        expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Bolton, 1995: 3'
+      end
+    end
+
+    it "is empty when such a line goes on about the status" do
+      synonymized 1995
+      create(:history_item, :taxt, protonym: taxon.protonym).
+        update_columns(taxt: 'Unnecessary replacement name for {taxac 1}; hence junior synonym of {taxac 1}.')
+
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
+    end
+
     it "is empty when AntCat has no such line" do
       expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NO_LINE
     end

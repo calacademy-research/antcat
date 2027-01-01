@@ -39,6 +39,11 @@ module Exporters
         unidentifiable|nomen\ dubium|species\ inquirenda|
         \bas\ (genus|subgenus|tribe|subtribe|subfamily|family)\b
       /ix
+      # What such a line may say without touching the current status; the rest of the line is still checked.
+      NEUTRAL_REGEX = /
+        \A\[?(unnecessary\ |second\ )?(\((second|third|redundant)\)\ )?replacement\ name\ for\ \{[a-z]+\ \d+\}|
+        \bno\ replacement\ name\ assigned\b
+      /ix
       FULL_DATE_REGEX = /\A(\d{4})-?(0[1-9]|1[0-2])-?(0[1-9]|[12]\d|3[01])\z/
 
       # Notes in brackets after the pages (`citation_note`, or in `pages` itself).
@@ -219,10 +224,14 @@ module Exporters
 
         def items_of owner, types, with_reference: true
           all_items = history_items_of(owner)
-          raise NotClear, FREEFORM_LINE if all_items.any? { |item| item.taxt_type? && item.taxt.match?(FREEFORM_STATUS_REGEX) }
+          raise NotClear, FREEFORM_LINE if all_items.any? { |item| freeform_about_status?(item) }
 
           items = all_items.select { |item| item.type.in?(types) }
           with_reference ? items.select(&:reference) : items
+        end
+
+        def freeform_about_status? item
+          item.taxt_type? && item.taxt.gsub(NEUTRAL_REGEX, '').match?(FREEFORM_STATUS_REGEX)
         end
 
         def history_items_of owner
