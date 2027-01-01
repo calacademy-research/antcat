@@ -6,6 +6,7 @@
 #
 # What it checks (each must be of today):
 #   00:45 AntWeb export            /var/lib/antcat-antweb-export/last-run   result=OK
+#         its status column      "status act html", at least MIN_STATUS names filled (AntWeb shows it)
 #   02:15 database dump            /var/backups/antcat-db/antcat-YYYY-MM-DD.sql.gz, at least MIN_BYTES
 #   02:45 copy of the dump to S3   /var/lib/antcat-db-offsite/last-run      result=OK
 #   04:00 delete old manual dumps  /var/lib/antcat-db-prune/last-run        result=OK
@@ -26,8 +27,10 @@ TAG=antcat-nightly-check
 MAIL_TO=bfisher@calacademy.org
 STATE=${NIGHTLY_CHECK_STATE:-/var/lib}
 DUMPS=${NIGHTLY_CHECK_DUMPS:-/var/backups/antcat-db}
+EXPORT=${NIGHTLY_CHECK_EXPORT:-/var/www/antcat-2/data/output/antcat.antweb.txt}
 TODAY=${NIGHTLY_CHECK_TODAY:-$(date +%F)}
 MIN_BYTES=50000000
+MIN_STATUS=13000   # 14,733 were filled on 1 Jan 2027
 MIN_FREE_MB=4000   # a PDF upload needs 3 GB free plus its own size
 
 MODE=${1:-}
@@ -53,6 +56,16 @@ job() { # job NAME FILE DATE_KEY
 }
 
 job "AntWeb export (00:45)" "$STATE/antcat-antweb-export/last-run" start
+# The column is found by its heading. Nothing is printed when the file or the heading is missing.
+FILLED=$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "status act html") c = i; if (!c) exit; next }
+  $c != "" { n++ } END { if (c) print n + 0 }' "$EXPORT" 2> /dev/null)
+if [ -z "$FILLED" ]; then
+  bad "Status column of the AntWeb export: not found in $EXPORT"
+elif [ "$FILLED" -ge "$MIN_STATUS" ]; then
+  good "Status column of the AntWeb export: $FILLED names filled"
+else
+  bad "Status column of the AntWeb export: only $FILLED names filled, under $MIN_STATUS"
+fi
 DUMP=$DUMPS/antcat-$TODAY.sql.gz
 if [ ! -f "$DUMP" ]; then
   bad "Database dump (02:15): no $DUMP"
