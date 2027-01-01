@@ -13,6 +13,11 @@ fail() { echo "  FAIL: $*"; FAILS=$((FAILS + 1)); }
 ok() { echo "  ok: $*"; }
 check() { local desc="$1"; shift; if "$@"; then ok "$desc"; else fail "$desc"; fi; }
 
+# export_file N: an export of 13,100 names, N of them with a status line.
+export_file() {
+  awk -v n="$1" 'BEGIN { print "antcat id\tstatus act html\tlast"; for (i = 1; i <= 13100; i++) print i "\t" (i <= n ? "Synonym" : "") "\tx" }' > "$T/export.txt"
+}
+
 # setup NAME DATE: a night on which everything went well.
 # shellcheck disable=SC2016
 setup() {
@@ -20,7 +25,8 @@ setup() {
   echo "TEST: $1"
   T="$(mktemp -d)"
   mkdir -p "$T/bin" "$T/dumps" "$T"/state/antcat-{antweb-export,db-offsite,db-prune}
-  export NIGHTLY_CHECK_STATE="$T/state" NIGHTLY_CHECK_DUMPS="$T/dumps" NIGHTLY_CHECK_TODAY="$2"
+  export NIGHTLY_CHECK_STATE="$T/state" NIGHTLY_CHECK_DUMPS="$T/dumps" NIGHTLY_CHECK_TODAY="$2" NIGHTLY_CHECK_EXPORT="$T/export.txt"
+  export_file 13000
   export MAIL="$T/mail" ARGS="$T/args" FAKE_RC=0 FAKE_FREE=6100
   printf 'result=OK\nstart=%s 00:45:01 PST\n' "$2" > "$T/state/antcat-antweb-export/last-run"
   printf 'result=OK\ndate=%s 02:45:12 PST\n' "$2" > "$T/state/antcat-db-offsite/last-run"
@@ -41,7 +47,7 @@ setup "all well on a Tuesday" $TUESDAY
 run
 check "exit 0" rc_is 0
 check "no email" no_mail
-check "five lines OK" [ "$(grep -c '^OK ' "$T/out")" = 5 ]
+check "six lines OK" [ "$(grep -c '^OK ' "$T/out")" = 6 ]
 
 setup "all well on a Monday" $MONDAY
 run
@@ -61,6 +67,23 @@ printf 'result=OK\nstart=%s 00:45:01 PST\n' $MONDAY > "$T/state/antcat-antweb-ex
 run
 check "exit 1" rc_is 1
 check "says since when" mail_has "PROBLEM  AntWeb export (00:45): did not run today, last run $MONDAY"
+
+setup "the status column is mostly empty" $TUESDAY
+export_file 12999
+run
+check "exit 1" rc_is 1
+check "gives the count" mail_has "PROBLEM  Status column of the AntWeb export: only 12999 names filled, under 13000"
+export_file 0
+run
+check "all empty" mail_has "PROBLEM  Status column of the AntWeb export: only 0 names filled"
+
+setup "the status column or the file is missing" $TUESDAY
+printf 'antcat id\tlast\n1\tx\n' > "$T/export.txt"
+run
+check "no column" mail_has "PROBLEM  Status column of the AntWeb export: not found in"
+rm "$T/export.txt"
+run
+check "no file" mail_has "PROBLEM  Status column of the AntWeb export: not found in"
 
 setup "the delete job skipped" $TUESDAY
 printf 'result=SKIPPED\ndate=%s 04:00:01 PST\ndetail=a write holds production: x\n' $TUESDAY > "$T/state/antcat-db-prune/last-run"
