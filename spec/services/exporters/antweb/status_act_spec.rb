@@ -132,6 +132,29 @@ describe "Exporters::Antweb::StatusAct" do
       expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
     end
 
+    [
+      '[Replacement name for {taxac 1}; junior homonym of {taxac 2}.]',
+      '[Second replacement name for {taxac 1}.]',
+      'Unnecessary (second) replacement name for {taxac 1}.',
+      '[Unnecessary (redundant) replacement name for {taxac 1}.]',
+      '[Note: primary homonyms have not been congeneric since 1893, therefore no replacement name assigned ({ref 1}: 96).]'
+    ].each do |taxt|
+      it "does not mind the freeform line #{taxt}" do
+        synonymized 1995, pages: '3'
+        create(:history_item, :taxt, protonym: taxon.protonym).update_columns(taxt: taxt)
+
+        expect(text).to eq 'Synonym of Lasius niger Roger, 1863 in Bolton, 1995: 3'
+      end
+    end
+
+    it "is empty when such a line goes on about the status" do
+      synonymized 1995
+      create(:history_item, :taxt, protonym: taxon.protonym).
+        update_columns(taxt: 'Unnecessary replacement name for {taxac 1}; hence junior synonym of {taxac 1}.')
+
+      expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
+    end
+
     it "is empty when AntCat has no such line" do
       expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::NO_LINE
     end
@@ -297,6 +320,21 @@ describe "Exporters::Antweb::StatusAct" do
       it "is empty when an earlier line without a genus is freeform" do
         add_item current, :incertae_sedis_in, 1951, object_taxon: genus, subtype: 'UnidentifiableTaxon'
         create :history_item, :taxt, protonym: current.protonym, taxt: 'Unidentifiable taxon: Wheeler, 1902: 30.'
+
+        expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
+      end
+    end
+
+    context "when the current name is valid and a line calls it an unnecessary replacement name" do
+      let(:current) { species_named 'Lasius emeryi', genus: genus, protonym: protonym }
+      let(:taxon) do
+        species_named 'Formica emeryi', genus: other_genus, protonym: protonym, status: Status::OBSOLETE_COMBINATION,
+          current_taxon: current
+      end
+
+      it "is empty" do
+        add_item current, :combination_in, 1950, object_taxon: genus
+        create(:history_item, :taxt, protonym: protonym).update_columns(taxt: 'Unnecessary replacement name for {taxac 1}.')
 
         expect(result).to have_attributes html: nil, reason: Exporters::Antweb::StatusAct::FREEFORM_LINE
       end
